@@ -135,6 +135,7 @@
   .scroll-btn.is-hidden { opacity: 0; pointer-events: none; }
 
   .tabs {
+    position: relative;
     display: flex;
     flex: 1;
     min-width: 0;
