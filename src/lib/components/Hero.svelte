@@ -30,10 +30,32 @@
 <style>
   .hero {
     /* The fixed glass navbar floats over this background. */
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     padding-top: 92px;
     background: var(--ink);
     color: var(--ink-inverse);
     border-bottom: 1px solid rgb(255 255 255 / 14%);
+  }
+
+  /* Photo layer: slightly blurred, inset negative so blur edges stay off-screen. */
+  .hero::before {
+    content: '';
+    position: absolute;
+    inset: -12px;
+    z-index: -2;
+    background: url('/images/cafe-interior.jpg') center 40% / cover no-repeat;
+    filter: blur(3px);
+  }
+
+  /* Ink tint keeps white text above AA contrast over the bright lamps. */
+  .hero::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(to bottom, rgb(89 51 29 / 72%), rgb(89 51 29 / 84%));
   }
 
   .hero-inner {
