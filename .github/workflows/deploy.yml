@@ -27,7 +27,7 @@ jobs:
       - run: npm run check
       - run: npm run build
         env:
-          VITE_BASE: /CoffeeShop/
+          VITE_BASE: /re-co/
       # SPA fallback so /admin loads index.html on a static host.
       - run: cp dist/index.html dist/404.html
       - uses: actions/configure-pages@v5
