@@ -17,24 +17,215 @@
   const productCount = (categoryId: string) =>
     data.menu.products.filter((product) => product.categoryId === categoryId).length;
 
+  const ACTIVE: OrderStatus[] = ['pending', 'accepted', 'preparing', 'ready'];
+  const RANK: Record<string, number> = { pending: 0, accepted: 1, preparing: 2, ready: 3 };
+
+  const live = $derived(
+    data.orders
+      .filter((order) => ACTIVE.includes(order.status))
+      .sort(
+        (a, b) =>
+          (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9) ||
+          b.placedAt.localeCompare(a.placedAt)
+      )
+  );
+  const completed = $derived(data.orders.filter((order) => order.status === 'completed'));
+  const closed = $derived(
+    data.orders.filter((order) => order.status === 'rejected' || order.status === 'cancelled')
+  );
+
+  const PRIMARY_NEXT: Partial<Record<OrderStatus, OrderStatus>> = {
+    pending: 'accepted',
+    accepted: 'preparing',
+    preparing: 'ready',
+    ready: 'completed'
+  };
+  const ACTION_LABEL: Record<OrderStatus, string> = {
+    pending: 'Pending',
+    accepted: 'Accept order',
+    preparing: 'Start preparing',
+    ready: 'Mark ready',
+    completed: 'Complete',
+    rejected: 'Reject',
+    cancelled: 'Cancel'
+  };
+
+  function nextStep(status: OrderStatus): OrderStatus | undefined {
+    return PRIMARY_NEXT[status];
+  }
+
+  // ---- Order age ----
+  let now = $state(0);
+
+  function age(iso: string): string {
+    if (!now) return '';
+    const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} h ago`;
+    return `${Math.floor(hours / 24)} d ago`;
+  }
+
+  function isOverdue(order: OrderSnapshot): boolean {
+    return (
+      order.status === 'pending' &&
+      now > 0 &&
+      now - new Date(order.placedAt).getTime() > 10 * 60 * 1000
+    );
+  }
+
+  // ---- Sound alert ----
+  const SOUND_KEY = 'reco-admin-sound';
+  let soundOn = $state(false);
+  let audio: AudioContext | null = null;
+
+  function ensureAudio(): void {
+    if (typeof AudioContext === 'undefined') return;
+    if (!audio) audio = new AudioContext();
+    if (audio.state === 'suspended') void audio.resume();
+  }
+
+  function playAlert(): void {
+    if (!soundOn) return;
+    ensureAudio();
+    if (!audio) return;
+    const start = audio.currentTime;
+    for (const [offset, frequency] of [[0, 880], [0.18, 1175]] as const) {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, start + offset);
+      gain.gain.exponentialRampToValueAtTime(0.18, start + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.16);
+      oscillator.connect(gain).connect(audio.destination);
+      oscillator.start(start + offset);
+      oscillator.stop(start + offset + 0.18);
+    }
+  }
+
+  function toggleSound(): void {
+    soundOn = !soundOn;
+    try {
+      localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0');
+    } catch {
+      // Preference stays in memory when storage is unavailable.
+    }
+    if (soundOn) playAlert();
+  }
+
+  // ---- New-order detection (runs after each poll) ----
+  const knownPending = new Set<string>();
+  let primed = false;
+
+  $effect(() => {
+    const pendingIds = data.orders
+      .filter((order) => order.status === 'pending')
+      .map((order) => order.id);
+    if (!primed) {
+      for (const id of pendingIds) knownPending.add(id);
+      primed = true;
+      return;
+    }
+    const fresh = pendingIds.filter((id) => !knownPending.has(id));
+    for (const id of pendingIds) knownPending.add(id);
+    if (fresh.length > 0) playAlert();
+  });
+
+  // ---- Live updates ----
+  onMount(() => {
+    now = Date.now();
+    try {
+      soundOn = localStorage.getItem(SOUND_KEY) === '1';
+    } catch {
+      soundOn = false;
+    }
+
+    const tick = setInterval(() => {
+      now = Date.now();
+    }, 30000);
+
+    const poll = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      void invalidateAll();
+    }, 10000);
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void invalidateAll();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  });
+
   function confirmDelete(event: MouseEvent) {
     if (!confirm('Remove this product from the menu? Existing orders are kept.')) {
       event.preventDefault();
     }
   }
-
-  onMount(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      void invalidateAll();
-    }, 20000);
-    return () => clearInterval(timer);
-  });
-
-  const statusOrder: OrderStatus[] = ['pending', 'accepted', 'preparing', 'ready', 'completed', 'rejected', 'cancelled'];
 </script>
+
+{#snippet orderCard(order: OrderSnapshot)}
+  {@const status = order.status as OrderStatus}
+  {@const primary = nextStep(status)}
+  <article class="order {status}">
+    <header>
+      <div>
+        <strong>{order.id}</strong>
+        <span>Table {order.tableId}</span>
+      </div>
+      <span class="pill {status}">{data.labels[status]}</span>
+    </header>
+
+    <p class="time">
+      {time(order.placedAt)}
+      {#if age(order.placedAt)}
+        <span class="age" class:overdue={isOverdue(order)}>· {age(order.placedAt)}</span>
+      {/if}
+    </p>
+
+    <ul class="lines">
+      {#each order.lines as line (line.id)}
+        <li>
+          <span>
+            <b>{line.quantity} ×</b> {line.name}
+            {#if line.options.length}
+              <small>{line.options.map((option) => option.choiceLabel).join(', ')}</small>
+            {/if}
+            {#if line.note}<small class="note">“{line.note}”</small>{/if}
+          </span>
+          <span class="amount">{line.unitPrice * line.quantity}</span>
+        </li>
+      {/each}
+    </ul>
+
+    <footer>
+      <strong class="total">{order.total} EGP</strong>
+      {#if data.flow[status].length}
+        <form method="POST" action="?/setStatus" class="status-form">
+          <input type="hidden" name="orderId" value={order.id} />
+          {#if primary}
+            <button name="status" value={primary} class="primary-action {primary}">
+              {ACTION_LABEL[primary]}
+            </button>
+          {/if}
+          {#each data.flow[status].filter((next) => next !== primary) as next (next)}
+            <button name="status" value={next} class="minor {next}">
+              {ACTION_LABEL[next]}
+            </button>
+          {/each}
+        </form>
+      {/if}
+    </footer>
+  </article>
+{/snippet}
 
 <svelte:head>
   <title>Dashboard · Re&Co</title>
@@ -78,6 +269,15 @@
             {data.open ? 'Orders open' : 'Orders paused'}
           </button>
         </form>
+        <button
+          class="ghost sound"
+          class:on={soundOn}
+          onclick={toggleSound}
+          aria-pressed={soundOn}
+          title="Play a sound when a new order arrives"
+        >
+          {soundOn ? 'Sound on' : 'Sound off'}
+        </button>
         <button class="ghost" onclick={() => invalidateAll()}>Refresh</button>
       </div>
     </div>
@@ -85,51 +285,40 @@
     {#if data.orders.length === 0}
       <p class="empty">No orders yet. They will appear here the moment a customer sends one.</p>
     {:else}
-      <div class="order-grid">
-        {#each data.orders as order (order.id)}
-          <article class="order {order.status}">
-            <header>
-              <div>
-                <strong>{order.id}</strong>
-                <span>Table {order.tableId}</span>
-              </div>
-              <span class="pill {order.status}">
-                {data.labels[order.status as OrderStatus]}
-              </span>
-            </header>
-            <p class="time">{time(order.placedAt)}</p>
+      <h3 class="group-title">
+        Live <span>{live.length}</span>
+      </h3>
+      {#if live.length === 0}
+        <p class="empty small">Nothing active right now.</p>
+      {:else}
+        <div class="order-grid">
+          {#each live as order (order.id)}
+            {@render orderCard(order)}
+          {/each}
+        </div>
+      {/if}
 
-            <ul class="lines">
-              {#each order.lines as line (line.id)}
-                <li>
-                  <span>
-                    <b>{line.quantity} ×</b> {line.name}
-                    {#if line.options.length}
-                      <small>{line.options.map((option) => option.choiceLabel).join(', ')}</small>
-                    {/if}
-                    {#if line.note}<small class="note">“{line.note}”</small>{/if}
-                  </span>
-                  <span class="amount">{line.unitPrice * line.quantity}</span>
-                </li>
-              {/each}
-            </ul>
+      {#if completed.length}
+        <details class="group completed">
+          <summary>Completed <span>{completed.length}</span></summary>
+          <div class="order-grid">
+            {#each completed as order (order.id)}
+              {@render orderCard(order)}
+            {/each}
+          </div>
+        </details>
+      {/if}
 
-            <footer>
-              <strong class="total">{order.total} EGP</strong>
-              {#if data.flow[order.status as OrderStatus].length}
-                <form method="POST" action="?/setStatus" class="status-form">
-                  <input type="hidden" name="orderId" value={order.id} />
-                  {#each data.flow[order.status as OrderStatus] as next (next)}
-                    <button name="status" value={next} class="next {next}">
-                      {data.labels[next as OrderStatus]}
-                    </button>
-                  {/each}
-                </form>
-              {/if}
-            </footer>
-          </article>
-        {/each}
-      </div>
+      {#if closed.length}
+        <details class="group closed">
+          <summary>Rejected &amp; cancelled <span>{closed.length}</span></summary>
+          <div class="order-grid">
+            {#each closed as order (order.id)}
+              {@render orderCard(order)}
+            {/each}
+          </div>
+        </details>
+      {/if}
     {/if}
   </section>
 
@@ -140,7 +329,7 @@
     </div>
 
     {#each data.menu.categories as category (category.id)}
-      <details class="category" open={productCount(category.id) > 0 && data.menu.categories.length <= 3}>
+      <details class="category">
         <summary>
           <span>{category.name}</span>
           <span class="count">{productCount(category.id)}</span>
@@ -213,7 +402,7 @@
 
   <footer class="foot">
     <span>Re&amp;Co staff dashboard</span>
-    <span class="status-order">{statusOrder.map((status) => data.labels[status]).join(' → ')}</span>
+    <span class="status-order">Pending → Accepted → Preparing → Ready → Completed</span>
   </footer>
 </div>
 
@@ -245,30 +434,46 @@
 
   .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-4); }
   .section-head h2 { font-size: var(--text-2xl); }
-  .section-tools { display: flex; align-items: center; gap: var(--space-2); }
+  .section-tools { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
   .hint { font-size: var(--text-sm); opacity: 0.7; }
 
   button { font: inherit; cursor: pointer; }
   .ghost { min-height: 40px; padding: 0 var(--space-4); border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; font-weight: 700; }
   .ghost:hover { background: var(--surface); }
+  .ghost.sound.on { background: var(--ink); color: var(--ink-inverse); border-color: var(--ink); }
 
   .toggle { min-height: 40px; padding: 0 var(--space-4); border: 1px solid var(--cta); border-radius: 999px; background: var(--cta); color: var(--ink-inverse); font-weight: 700; }
   .toggle.closed { background: transparent; color: var(--cta); }
 
   .empty { padding: var(--space-8); text-align: center; background: color-mix(in srgb, var(--surface) 45%, transparent); border: 1px dashed var(--border-strong); border-radius: var(--radius-reg); font-size: var(--text-sm); }
+  .empty.small { padding: var(--space-4); }
+
+  .group-title { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); font-family: var(--font-ui); font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.08em; }
+  .group-title span { padding: 1px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: var(--text-xs); }
+
+  .group { margin-top: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-reg); background: color-mix(in srgb, var(--surface) 28%, transparent); }
+  .group summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); font-weight: 700; cursor: pointer; }
+  .group summary span { padding: 1px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); font-size: var(--text-xs); }
+  .group .order-grid { padding: 0 var(--space-4) var(--space-4); }
+  .group.closed summary { color: var(--cta); }
 
   .order-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--space-4); }
   .order { display: grid; gap: var(--space-3); padding: var(--space-4); background: color-mix(in srgb, var(--bg) 86%, var(--surface)); border: 1px solid var(--border); border-radius: var(--radius-reg); box-shadow: var(--shadow-soft); }
   .order.pending { border-color: var(--cta); box-shadow: 0 0 0 1px var(--cta), var(--shadow-soft); }
+  .order.rejected, .order.cancelled { background: color-mix(in srgb, var(--cta) 10%, var(--bg)); border-color: var(--cta); box-shadow: none; }
+  .order.completed { opacity: 0.92; }
   .order header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
   .order header div { display: grid; }
   .order header strong { font-size: var(--text-lg); letter-spacing: 0.02em; }
   .order header span:not(.pill) { font-size: var(--text-sm); opacity: 0.8; }
   .time { font-size: var(--text-xs); opacity: 0.65; }
+  .age { font-weight: 700; }
+  .age.overdue { color: var(--cta); opacity: 1; }
 
   .pill { padding: 2px 10px; border-radius: 999px; font-size: var(--text-xs); font-weight: 700; background: var(--surface); border: 1px solid var(--border-strong); white-space: nowrap; }
   .pill.pending { background: var(--cta); color: var(--ink-inverse); border-color: var(--cta); }
   .pill.ready { background: var(--ink); color: var(--ink-inverse); border-color: var(--ink); }
+  .pill.rejected, .pill.cancelled { background: var(--cta); color: var(--ink-inverse); border-color: var(--cta); }
 
   .lines { display: grid; gap: 2px; font-size: var(--text-sm); }
   .lines li { display: flex; justify-content: space-between; gap: var(--space-3); padding-block: 3px; border-bottom: 1px dashed var(--border); }
@@ -279,12 +484,12 @@
 
   .order footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
   .total { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400; font-variant-numeric: tabular-nums; }
-  .status-form { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-  .next { min-height: 38px; padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; font-size: var(--text-sm); font-weight: 700; }
-  .next:hover { background: var(--surface); }
-  .next.accepted, .next.preparing { border-color: var(--secondary); }
-  .next.ready { background: var(--ink); color: var(--ink-inverse); border-color: var(--ink); }
-  .next.rejected, .next.cancelled { color: var(--cta); border-color: var(--cta); }
+  .status-form { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+  .primary-action { min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--ink); border-radius: 999px; background: var(--ink); color: var(--ink-inverse); font-size: var(--text-sm); font-weight: 700; }
+  .primary-action:hover { background: var(--cta); border-color: var(--cta); }
+  .minor { min-height: 38px; padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; font-size: var(--text-xs); font-weight: 700; }
+  .minor:hover { background: var(--surface); }
+  .minor.rejected, .minor.cancelled { color: var(--cta); border-color: var(--cta); }
 
   .category { border: 1px solid var(--border); border-radius: var(--radius-reg); overflow: hidden; background: color-mix(in srgb, var(--surface) 35%, transparent); }
   .category + .category { margin-top: var(--space-3); }
@@ -331,6 +536,6 @@
     .stats { grid-template-columns: 1fr 1fr; }
     .add-form { grid-template-columns: 1fr; }
     .status-form { width: 100%; }
-    .next { flex: 1; }
+    .primary-action { flex: 1; }
   }
 </style>
