@@ -53,15 +53,15 @@ interface ProductRow {
   id: string;
   name: string;
   price: number;
-  available: number;
+  available: boolean;
 }
 
 interface GroupRow {
   id: string;
   product_id: string;
   label: string;
-  required: number;
-  multiple: number;
+  required: boolean;
+  multiple: boolean;
 }
 
 interface ChoiceRow {
@@ -179,7 +179,7 @@ export async function createOrder(input: { tableId?: unknown; lines?: unknown })
     if (!product) {
       throw new OrderError(400, 'An item is no longer on the menu. Review your cart and try again.');
     }
-    if (product.available !== 1) {
+    if (!product.available) {
       throw new OrderError(409, `${product.name} is sold out. Remove it from your cart.`);
     }
 
@@ -212,7 +212,7 @@ export async function createOrder(input: { tableId?: unknown; lines?: unknown })
       if (!group.multiple && chosen.length > 1) {
         throw new OrderError(400, `Choose only one ${group.label.toLowerCase()} for ${product.name}.`);
       }
-      if (group.required === 1 && chosen.length === 0) {
+      if (group.required && chosen.length === 0) {
         throw new OrderError(400, `Choose a ${group.label.toLowerCase()} for ${product.name}.`);
       }
     }

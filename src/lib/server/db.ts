@@ -1,35 +1,176 @@
-import { createClient, type Client } from '@libsql/client';
 import { dev } from '$app/env';
-import { ADMIN_PASSWORD, ADMIN_USERNAME, DATABASE_AUTH_TOKEN, DATABASE_URL } from '$app/env/private';
+import { ADMIN_PASSWORD, ADMIN_USERNAME, DATABASE_URL } from '$app/env/private';
 import { sampleMenu } from '#lib/data/menu';
 import { hashPassword } from './password';
 
 /**
- * Database access. One libsql client works for a local SQLite file in
- * development and a hosted libsql/Turso database in production.
+ * Database access with one Postgres dialect everywhere:
+ * - development / tests: embedded Postgres (PGlite) in a local directory
+ * - production: Neon Postgres over HTTPS
+ *
+ * Callers use `?` placeholders and the same small interface in both cases.
  */
-let client: Client | undefined;
-let readyPromise: Promise<void> | undefined;
 
-function databaseUrl(): string {
-  if (DATABASE_URL) return DATABASE_URL;
-  if (process.env.VERCEL) {
-    throw new Error('DATABASE_URL is not set. Configure a hosted database for this deployment.');
-  }
-  return 'file:local.db';
+export interface SqlStatement {
+  sql: string;
+  args?: unknown[];
 }
 
-export function db(): Client {
-  if (!client) {
-    client = createClient({
-      url: databaseUrl(),
-      authToken: DATABASE_AUTH_TOKEN || undefined
+export interface SqlResult {
+  rows: Record<string, unknown>[];
+  rowsAffected: number;
+}
+
+export interface SqlTransaction {
+  execute(statement: SqlStatement): Promise<SqlResult>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
+export interface Database {
+  execute(statement: SqlStatement | string, args?: unknown[]): Promise<SqlResult>;
+  batch(statements: SqlStatement[], mode?: 'write'): Promise<SqlResult[]>;
+  transaction(mode?: 'write'): Promise<SqlTransaction>;
+}
+
+interface Engine {
+  query(sql: string, args: unknown[]): Promise<SqlResult>;
+  transaction(statements: SqlStatement[]): Promise<SqlResult[]>;
+}
+
+/** Converts `?` placeholders to Postgres `$1, $2, ...`, ignoring quoted text. */
+function toPostgres(sql: string): string {
+  let index = 0;
+  let inString = false;
+  let out = '';
+  for (const char of sql) {
+    if (char === "'") inString = !inString;
+    if (char === '?' && !inString) {
+      index += 1;
+      out += `$${index}`;
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+
+function rowsOf(value: unknown): Record<string, unknown>[] {
+  return (Array.isArray(value) ? value : []) as Record<string, unknown>[];
+}
+
+async function createPgliteEngine(): Promise<Engine> {
+  // A variable specifier keeps PGlite out of the production bundle.
+  const moduleName = '@electric-sql/pglite';
+  const { PGlite } = (await import(/* @vite-ignore */ moduleName)) as typeof import('@electric-sql/pglite');
+  const pg = new PGlite('local-pg');
+  await pg.waitReady;
+
+  return {
+    async query(sql, args) {
+      const result = await pg.query(sql, args);
+      return {
+        rows: rowsOf(result.rows),
+        rowsAffected: result.affectedRows ?? result.rowCount ?? result.rows.length
+      };
+    },
+    async transaction(statements) {
+      const results: SqlResult[] = [];
+      await pg.transaction(async (tx) => {
+        for (const statement of statements) {
+          const result = await tx.query(statement.sql, statement.args ?? []);
+          results.push({
+            rows: rowsOf(result.rows),
+            rowsAffected: result.affectedRows ?? result.rowCount ?? result.rows.length
+          });
+        }
+      });
+      return results;
+    }
+  };
+}
+
+async function createNeonEngine(url: string): Promise<Engine> {
+  const { neon } = await import('@neondatabase/serverless');
+  const sql = neon(url);
+
+  return {
+    async query(text, args) {
+      const rows = await sql.query(text, args);
+      return { rows: rowsOf(rows), rowsAffected: rows.length };
+    },
+    async transaction(statements) {
+      const results = await sql.transaction((txn) =>
+        statements.map((statement) => txn.query(statement.sql, statement.args ?? []))
+      );
+      return results.map((rows) => ({ rows: rowsOf(rows), rowsAffected: rows.length }));
+    }
+  };
+}
+
+let enginePromise: Promise<Engine> | undefined;
+
+function engine(): Promise<Engine> {
+  if (!enginePromise) {
+    enginePromise = (async () => {
+      if (DATABASE_URL && /^postgres(ql)?:\/\//.test(DATABASE_URL)) {
+        return createNeonEngine(DATABASE_URL);
+      }
+      if (process.env.VERCEL) {
+        throw new Error('DATABASE_URL is not set. Connect a Postgres database to this project.');
+      }
+      return createPgliteEngine();
+    })().catch((cause) => {
+      enginePromise = undefined;
+      throw cause;
     });
   }
-  return client;
+  return enginePromise;
 }
 
-/** Runs migrations and first-run seeding exactly once per server instance. */
+const database: Database = {
+  async execute(statement, args) {
+    const normalized =
+      typeof statement === 'string'
+        ? { sql: statement, args: args ?? [] }
+        : { sql: statement.sql, args: statement.args ?? [] };
+    return (await engine()).query(toPostgres(normalized.sql), normalized.args);
+  },
+
+  async batch(statements, _mode) {
+    return (await engine()).transaction(
+      statements.map((statement) => ({
+        sql: toPostgres(statement.sql),
+        args: statement.args ?? []
+      }))
+    );
+  },
+
+  async transaction(_mode) {
+    const pending: SqlStatement[] = [];
+    return {
+      async execute(statement) {
+        pending.push({ sql: toPostgres(statement.sql), args: statement.args ?? [] });
+        return { rows: [], rowsAffected: 0 };
+      },
+      async commit() {
+        await (await engine()).transaction(pending);
+        pending.length = 0;
+      },
+      async rollback() {
+        pending.length = 0;
+      }
+    };
+  }
+};
+
+export function db(): Database {
+  return database;
+}
+
+let readyPromise: Promise<void> | undefined;
+
+/** Runs migrations and first-run seeding once per server instance. */
 export function ready(): Promise<void> {
   if (!readyPromise) {
     readyPromise = migrateAndSeed().catch((cause) => {
@@ -53,7 +194,7 @@ const SCHEMA = [
     description TEXT NOT NULL DEFAULT '',
     price INTEGER NOT NULL CHECK (price >= 0),
     image TEXT,
-    available INTEGER NOT NULL DEFAULT 1,
+    available BOOLEAN NOT NULL DEFAULT TRUE,
     rating REAL,
     review_count INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0
@@ -63,8 +204,8 @@ const SCHEMA = [
     product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
     key TEXT NOT NULL,
     label TEXT NOT NULL,
-    required INTEGER NOT NULL DEFAULT 0,
-    multiple INTEGER NOT NULL DEFAULT 0,
+    required BOOLEAN NOT NULL DEFAULT FALSE,
+    multiple BOOLEAN NOT NULL DEFAULT FALSE,
     sort_order INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS option_choices (
@@ -79,7 +220,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tables (
     id TEXT PRIMARY KEY,
     label TEXT NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1
+    active BOOLEAN NOT NULL DEFAULT TRUE
   )`,
   `CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,
@@ -100,7 +241,7 @@ const SCHEMA = [
     note TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS order_line_options (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id BIGSERIAL PRIMARY KEY,
     line_id TEXT NOT NULL REFERENCES order_lines(id) ON DELETE CASCADE,
     group_id TEXT NOT NULL,
     group_label TEXT NOT NULL,
@@ -109,7 +250,7 @@ const SCHEMA = [
     price_delta INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS reviews (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id BIGSERIAL PRIMARY KEY,
     order_id TEXT NOT NULL REFERENCES orders(id),
     product_id TEXT NOT NULL,
     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
@@ -117,7 +258,7 @@ const SCHEMA = [
     UNIQUE (order_id, product_id)
   )`,
   `CREATE TABLE IF NOT EXISTS notification_outbox (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id BIGSERIAL PRIMARY KEY,
     order_id TEXT NOT NULL REFERENCES orders(id),
     payload TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending',
@@ -149,29 +290,28 @@ const SCHEMA = [
 ];
 
 async function migrateAndSeed(): Promise<void> {
-  const database = db();
-  await database.execute('PRAGMA foreign_keys = ON');
   for (const statement of SCHEMA) {
     await database.execute(statement);
   }
-  await seedMenu(database);
-  await seedTables(database);
-  await seedSettings(database);
-  await seedAdmin(database);
+  await seedSettings();
+  await seedMenu();
+  await seedTables();
+  await seedAdmin();
 }
 
-async function isEmpty(database: Client, table: string): Promise<boolean> {
-  const result = await database.execute(`SELECT COUNT(*) AS count FROM ${table}`);
-  return Number(result.rows[0]?.count ?? 0) === 0;
-}
+async function seedMenu(): Promise<void> {
+  const marker = await database.execute({
+    sql: `SELECT 1 FROM settings WHERE key = 'catalogue_seeded'`
+  });
+  if (marker.rows.length > 0) return;
 
-async function seedMenu(database: Client): Promise<void> {
-  if (!(await isEmpty(database, 'products'))) return;
+  const count = await database.execute('SELECT COUNT(*) AS count FROM products');
+  if (Number(count.rows[0]?.count ?? 0) > 0) return;
 
-  const statements = [];
+  const statements: SqlStatement[] = [];
   for (const [index, category] of sampleMenu.categories.entries()) {
     statements.push({
-      sql: 'INSERT INTO categories (id, name, sort_order) VALUES (?, ?, ?)',
+      sql: `INSERT INTO categories (id, name, sort_order) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       args: [category.id, category.name, index]
     });
   }
@@ -180,7 +320,7 @@ async function seedMenu(database: Client): Promise<void> {
     statements.push({
       sql: `INSERT INTO products
         (id, category_id, name, description, price, image, available, rating, review_count, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
       args: [
         product.id,
         product.categoryId,
@@ -188,7 +328,7 @@ async function seedMenu(database: Client): Promise<void> {
         product.description,
         product.price,
         product.image,
-        product.available ? 1 : 0,
+        product.available,
         product.rating ?? null,
         product.reviewCount ?? 0,
         index
@@ -199,13 +339,21 @@ async function seedMenu(database: Client): Promise<void> {
       const groupId = `${product.id}:${group.id}`;
       statements.push({
         sql: `INSERT INTO option_groups (id, product_id, key, label, required, multiple, sort_order)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        args: [groupId, product.id, group.id, group.label, group.required ? 1 : 0, group.multiple ? 1 : 0, groupIndex]
+          VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+        args: [
+          groupId,
+          product.id,
+          group.id,
+          group.label,
+          group.required,
+          group.multiple,
+          groupIndex
+        ]
       });
       for (const [choiceIndex, choice] of group.choices.entries()) {
         statements.push({
           sql: `INSERT INTO option_choices (group_id, id, key, label, price_delta, sort_order)
-            VALUES (?, ?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (group_id, id) DO NOTHING`,
           args: [
             groupId,
             `${group.id}-${choice.id}`,
@@ -219,38 +367,40 @@ async function seedMenu(database: Client): Promise<void> {
     }
   }
 
-  await database.batch(statements, 'write');
+  statements.push({
+    sql: `INSERT INTO settings (key, value) VALUES ('catalogue_seeded', '1') ON CONFLICT (key) DO NOTHING`
+  });
+  await database.batch(statements);
 }
 
-async function seedTables(database: Client): Promise<void> {
-  if (!(await isEmpty(database, 'tables'))) return;
-  const statements = [];
+async function seedTables(): Promise<void> {
+  const statements: SqlStatement[] = [];
   for (let number = 1; number <= 24; number += 1) {
     statements.push({
-      sql: 'INSERT INTO tables (id, label, active) VALUES (?, ?, 1)',
+      sql: `INSERT INTO tables (id, label, active) VALUES (?, ?, TRUE) ON CONFLICT (id) DO NOTHING`,
       args: [String(number), `Table ${number}`]
     });
   }
-  await database.batch(statements, 'write');
+  await database.batch(statements);
 }
 
-async function seedSettings(database: Client): Promise<void> {
+async function seedSettings(): Promise<void> {
   await database.execute({
-    sql: 'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)',
-    args: ['orders_open', '1']
+    sql: `INSERT INTO settings (key, value) VALUES ('orders_open', '1') ON CONFLICT (key) DO NOTHING`
   });
 }
 
-async function seedAdmin(database: Client): Promise<void> {
-  if (!(await isEmpty(database, 'admin_users'))) return;
+async function seedAdmin(): Promise<void> {
+  const existing = await database.execute('SELECT COUNT(*) AS count FROM admin_users');
+  if (Number(existing.rows[0]?.count ?? 0) > 0) return;
 
   const username = ADMIN_USERNAME || (dev ? 'admin' : '');
   const password = ADMIN_PASSWORD || (dev ? 'reco-admin' : '');
   if (!username || !password) return;
 
-  const hash = hashPassword(password);
   await database.execute({
-    sql: 'INSERT INTO admin_users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)',
-    args: ['admin-1', username.toLowerCase(), hash, new Date().toISOString()]
+    sql: `INSERT INTO admin_users (id, username, password_hash, created_at)
+      VALUES (?, ?, ?, ?) ON CONFLICT (username) DO NOTHING`,
+    args: ['admin-1', username.toLowerCase(), hashPassword(password), new Date().toISOString()]
   });
 }

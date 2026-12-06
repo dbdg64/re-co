@@ -13,7 +13,7 @@ interface ProductRow {
   description: string;
   price: number;
   image: string | null;
-  available: number;
+  available: boolean;
   rating: number | null;
   review_count: number;
   sort_order: number;
@@ -23,8 +23,8 @@ interface GroupRow {
   id: string;
   product_id: string;
   label: string;
-  required: number;
-  multiple: number;
+  required: boolean;
+  multiple: boolean;
   sort_order: number;
 }
 
@@ -63,8 +63,8 @@ export async function getMenu(): Promise<Menu> {
     list.push({
       id: row.id,
       label: row.label,
-      required: row.required === 1,
-      multiple: row.multiple === 1,
+      required: row.required,
+      multiple: row.multiple,
       choices: choicesByGroup.get(row.id) ?? []
     });
     groupsByProduct.set(row.product_id, list);
@@ -78,7 +78,7 @@ export async function getMenu(): Promise<Menu> {
     price: row.price,
     rating: row.rating ?? undefined,
     reviewCount: row.review_count,
-    available: row.available === 1,
+    available: row.available,
     image: row.image,
     options: groupsByProduct.get(row.id) ?? []
   }));
@@ -106,7 +106,7 @@ export async function getTable(id: string | null | undefined): Promise<TableInfo
   });
   const row = result.rows[0];
   if (!row) return null;
-  return { id: String(row.id), label: String(row.label), active: Number(row.active) === 1 };
+  return { id: String(row.id), label: String(row.label), active: row.active === true };
 }
 
 export async function isOrdersOpen(): Promise<boolean> {

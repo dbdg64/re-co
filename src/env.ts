@@ -10,11 +10,7 @@ const optional = (value: string | undefined) => value || undefined;
  */
 export const variables = defineEnvVars({
   DATABASE_URL: {
-    description: 'libsql/Turso database URL. Defaults to a local SQLite file in development.',
-    schema: optional
-  },
-  DATABASE_AUTH_TOKEN: {
-    description: 'Auth token for a hosted libsql/Turso database.',
+    description: 'Neon Postgres connection string. Defaults to embedded Postgres in development.',
     schema: optional
   },
   ADMIN_USERNAME: {

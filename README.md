@@ -4,9 +4,8 @@ A table-aware coffee-shop ordering app: a phone-first customer menu, a staff
 dashboard for orders and the catalogue, and a small API in one SvelteKit
 project.
 
-Built with **Svelte 5 + SvelteKit 3 + TypeScript** and a **SQLite-compatible
-libsql** database (a local file in development, Turso or another libsql host in
-production).
+Built with **Svelte 5 + SvelteKit 3 + TypeScript** and **Postgres**: embedded
+Postgres (PGlite) in development, Neon Postgres in production.
 
 ## Run locally
 
@@ -35,8 +34,7 @@ Staff dashboard: <http://localhost:5173/admin/login>
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | libsql/Turso URL. Defaults to `file:local.db` in development. |
-| `DATABASE_AUTH_TOKEN` | Token for a hosted libsql/Turso database. |
+| `DATABASE_URL` | Neon Postgres connection string. Leave empty for embedded local Postgres. |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | First staff account, seeded into an empty database. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Optional new-order notifications. |
 | `CRON_SECRET` | Protects the Telegram retry endpoint. |
@@ -82,7 +80,8 @@ endpoints, never by importing it.
 ## Database
 
 The schema is created and the demo catalogue is seeded automatically on first
-use (`src/lib/server/db.ts`). The customer menu data originally lived in
+use (`src/lib/server/db.ts`). Development uses an embedded Postgres (PGlite)
+stored in `local-pg/`; production uses Neon over HTTPS. The customer menu data originally lived in
 `src/lib/data/menu.ts`; that file is now the seed source.
 
 The menu is **clearly labelled sample data**, not Re&Co's real menu. Names,
@@ -96,10 +95,9 @@ counts start as demo values and are updated by real reviews.
 
 Vercel builds the project with `@sveltejs/adapter-vercel` (`npm run build`).
 
-1. Create a libsql-compatible database (for example Turso) and note its URL and
-   auth token.
-2. Add `DATABASE_URL`, `DATABASE_AUTH_TOKEN`, `ADMIN_USERNAME` and
-   `ADMIN_PASSWORD` to the Vercel project.
+1. Create a Postgres database (Neon is available in the Vercel Marketplace).
+2. Add `DATABASE_URL`, `ADMIN_USERNAME` and `ADMIN_PASSWORD` to the Vercel
+   project.
 3. Optionally add the Telegram variables.
 4. Deploy. The schema and demo catalogue seed themselves on the first request.
 

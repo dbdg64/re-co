@@ -1,4 +1,5 @@
 node_modules/
+local-pg/
 dist/
 dist-server/
 *.db

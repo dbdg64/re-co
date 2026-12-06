@@ -11,5 +11,8 @@ export default defineConfig({
       alias: { '#lib': 'src/lib' }
     })
   ],
-  server: { host: true }
+  server: {
+    host: true,
+    watch: { ignored: ['**/local-pg/**'] }
+  }
 });

@@ -68,10 +68,10 @@ export const actions = {
     const data = await request.formData();
     const id = String(data.get('productId') ?? '');
     const result = await db().execute({
-      sql: 'UPDATE products SET available = CASE available WHEN 1 THEN 0 ELSE 1 END WHERE id = ?',
+      sql: 'UPDATE products SET available = NOT available WHERE id = ? RETURNING id',
       args: [id]
     });
-    if (result.rowsAffected === 0) return fail(404, { error: 'Product not found.' });
+    if (result.rows.length === 0) return fail(404, { error: 'Product not found.' });
     return { message: `Availability updated for ${id}.` };
   },
 
@@ -91,10 +91,10 @@ export const actions = {
     }
 
     const result = await db().execute({
-      sql: 'UPDATE products SET name = ?, description = ?, price = ? WHERE id = ?',
+      sql: 'UPDATE products SET name = ?, description = ?, price = ? WHERE id = ? RETURNING id',
       args: [name, description, price, id]
     });
-    if (result.rowsAffected === 0) return fail(404, { error: 'Product not found.' });
+    if (result.rows.length === 0) return fail(404, { error: 'Product not found.' });
     return { message: `${name} saved.` };
   },
 
@@ -127,7 +127,7 @@ export const actions = {
     await database.execute({
       sql: `INSERT INTO products
         (id, category_id, name, description, price, image, available, rating, review_count, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?, 1, NULL, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM products))`,
+        VALUES (?, ?, ?, ?, ?, ?, TRUE, NULL, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM products))`,
       args: [id, categoryId, name, description, price, image || null]
     });
     return { message: `${name} added.` };
