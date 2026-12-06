@@ -28,6 +28,7 @@
       src={product.image}
       alt=""
       loading="lazy"
+      decoding="async"
       width="640"
       height="480"
     />
@@ -48,13 +49,15 @@
     <h3>{product.name}</h3>
     <p class="description">{product.description}</p>
     {#if product.rating != null}
-      <p
-        class="rating"
-        aria-label={`Rated ${product.rating.toFixed(1)} out of 5${product.reviewCount ? ` from ${product.reviewCount} ratings` : ''}`}
-      >
-        <Icon name="star" size={14} />
-        <strong>{product.rating.toFixed(1)}</strong>
-        {#if product.reviewCount}<span>({product.reviewCount})</span>{/if}
+      <p class="rating">
+        <span aria-hidden="true">
+          <Icon name="star" size={14} />
+          <strong>{product.rating.toFixed(1)}</strong>
+          {#if product.reviewCount}<span>({product.reviewCount})</span>{/if}
+        </span>
+        <span class="visually-hidden">
+          Demo rating {product.rating.toFixed(1)} out of 5{#if product.reviewCount} from {product.reviewCount} demo ratings{/if}.
+        </span>
       </p>
     {/if}
     {#if myRating}
@@ -63,7 +66,12 @@
       </p>
     {/if}
     <div class="card-foot">
-      <span class="price">{product.price} EGP</span>
+      <span class="foot-meta">
+        <span class="price">{product.price} EGP</span>
+        {#if product.options.length > 0}
+          <span class="options">Options</span>
+        {/if}
+      </span>
       <button
         type="button"
         class="add"
@@ -131,8 +139,8 @@
       to bottom,
       rgb(89 51 29 / 0%) 30%,
       rgb(89 51 29 / 12%) 54%,
-      rgb(217 194 173 / 54%) 78%,
-      rgb(217 194 173 / 80%) 100%
+      rgb(217 194 173 / 62%) 78%,
+      rgb(217 194 173 / 86%) 100%
     );
   }
 
@@ -163,8 +171,8 @@
     background: linear-gradient(
       to bottom,
       rgb(217 194 173 / 0%) 0%,
-      rgb(217 194 173 / 74%) 32%,
-      rgb(217 194 173 / 92%) 100%
+      rgb(217 194 173 / 82%) 32%,
+      rgb(217 194 173 / 96%) 100%
     );
     backdrop-filter: blur(16px) saturate(115%);
     -webkit-backdrop-filter: blur(16px) saturate(115%);
@@ -191,12 +199,22 @@
     font-weight: 700;
     line-height: 1.25;
     text-wrap: balance;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .description {
     font-size: var(--text-sm);
     line-height: 1.4;
     color: color-mix(in srgb, var(--ink) 88%, transparent);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .rating {
@@ -204,6 +222,11 @@
     align-items: center;
     gap: 2px;
     font-size: var(--text-xs);
+  }
+  .rating > span[aria-hidden='true'] {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
   }
   .rating :global(svg) { color: var(--cta); flex: none; }
   .rating strong { font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -226,10 +249,20 @@
     margin-top: var(--space-2);
   }
 
+  .foot-meta { display: grid; gap: 1px; min-width: 0; }
+
   .price {
     font-size: 0.9375rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+  }
+
+  .options {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cta);
   }
 
   .add {
@@ -250,4 +283,15 @@
   }
   .add:active:not(:disabled) { transform: scale(0.96); }
   .add:disabled { background: var(--ink); opacity: 0.45; cursor: not-allowed; }
+
+  @media (max-width: 639px) {
+    .product-card { height: clamp(262px, 68vw, 300px); }
+    .card-body { padding: var(--space-12) var(--space-3) var(--space-3); }
+    h3 { font-size: 0.9375rem; }
+    .description { font-size: 0.8125rem; }
+  }
+
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .product-card { height: clamp(280px, 36vw, 330px); }
+  }
 </style>

@@ -19,6 +19,7 @@
     | 'receipt'
     | 'back'
     | 'trash'
+    | 'search'
     | 'info';
 
   let { name, size = 20, label = '' }: { name: IconName; size?: number; label?: string } = $props();
@@ -85,6 +86,9 @@
     <path d="M20 12H5M11 6l-6 6 6 6" />
   {:else if name === 'trash'}
     <path d="M4.5 7h15M9.5 7V4.5h5V7M7 7l.8 13h8.4L17 7" />
+  {:else if name === 'search'}
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m16 16 5 5" />
   {:else if name === 'info'}
     <circle cx="12" cy="12" r="8.5" />
     <path d="M12 11v5M12 8h.01" />

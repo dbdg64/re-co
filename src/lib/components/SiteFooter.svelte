@@ -81,14 +81,14 @@
     margin-bottom: var(--space-3);
     color: var(--surface);
   }
-  .footer-col ul { display: grid; gap: var(--space-3); }
-  .footer-col li { min-height: 24px; }
+  .footer-col ul { display: grid; gap: var(--space-1); }
+  .footer-col li { min-height: 32px; }
 
   .footer-col a,
   .footer-col button {
     display: inline-flex;
     align-items: center;
-    min-height: 32px;
+    min-height: 44px;
     padding: 0;
     border: 0;
     background: none;

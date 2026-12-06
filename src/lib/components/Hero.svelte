@@ -109,6 +109,14 @@
   }
   .hero-note :global(svg) { color: var(--surface); flex: none; }
 
+  @media (max-width: 639px) {
+    .hero { padding-top: 84px; }
+    .hero-inner { padding-block: var(--space-4) var(--space-3); }
+    h1 { font-size: clamp(1.75rem, 8vw, 2.125rem); }
+    .tagline { font-size: clamp(1.375rem, 6vw, 1.75rem); }
+    .hero-cta { margin-top: var(--space-1); }
+  }
+
   @media (min-width: 768px) {
     .hero { padding-top: 108px; }
     .hero-inner {

@@ -6,6 +6,7 @@ dist-server/
 .env
 .DS_Store
 .svelte-kit/
+.vercel/
 .opencode/
 
 # Local-only Impeccable runtime state; keep config.json and surfaces in git.

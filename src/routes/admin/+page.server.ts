@@ -1,0 +1,159 @@
+import { fail, redirect } from '@sveltejs/kit';
+import { getMenu, isOrdersOpen, setOrdersOpen } from '#lib/server/catalog';
+import {
+  listOrders,
+  OrderError,
+  STATUS_FLOW,
+  STATUS_LABELS,
+  updateOrderStatus
+} from '#lib/server/orders';
+import { db, ready } from '#lib/server/db';
+import { endSession } from '#lib/server/auth';
+import type { OrderStatus } from '#lib/types';
+
+export async function load() {
+  const [orders, menu, open] = await Promise.all([listOrders(100), getMenu(), isOrdersOpen()]);
+
+  const active = orders.filter((order) => !['completed', 'rejected', 'cancelled'].includes(order.status));
+  const since = Date.now() - 24 * 60 * 60 * 1000;
+  const recent = orders.filter((order) => new Date(order.placedAt).getTime() >= since);
+  const earned = recent
+    .filter((order) => order.status !== 'rejected' && order.status !== 'cancelled')
+    .reduce((sum, order) => sum + order.total, 0);
+
+  return {
+    orders,
+    menu,
+    open,
+    flow: STATUS_FLOW,
+    labels: STATUS_LABELS,
+    stats: {
+      active: active.length,
+      pending: orders.filter((order) => order.status === 'pending').length,
+      ready: orders.filter((order) => order.status === 'ready').length,
+      recent: recent.length,
+      earned
+    }
+  };
+}
+
+function requireAdmin(locals: App.Locals): void {
+  if (!locals.admin) redirect(303, '/admin/login');
+}
+
+export const actions = {
+  setStatus: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const data = await request.formData();
+    const orderId = String(data.get('orderId') ?? '');
+    const status = String(data.get('status') ?? '') as OrderStatus;
+    try {
+      await updateOrderStatus(orderId, status);
+    } catch (cause) {
+      if (cause instanceof OrderError) return fail(cause.status, { error: cause.message });
+      throw cause;
+    }
+    return { message: `${orderId} is now ${STATUS_LABELS[status] ?? status}.` };
+  },
+
+  toggleOrders: async ({ locals }) => {
+    requireAdmin(locals);
+    const open = await isOrdersOpen();
+    await setOrdersOpen(!open);
+    return { message: open ? 'New orders are paused.' : 'New orders are open.' };
+  },
+
+  toggleProduct: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const data = await request.formData();
+    const id = String(data.get('productId') ?? '');
+    const result = await db().execute({
+      sql: 'UPDATE products SET available = CASE available WHEN 1 THEN 0 ELSE 1 END WHERE id = ?',
+      args: [id]
+    });
+    if (result.rowsAffected === 0) return fail(404, { error: 'Product not found.' });
+    return { message: `Availability updated for ${id}.` };
+  },
+
+  updateProduct: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const data = await request.formData();
+    const id = String(data.get('productId') ?? '');
+    const name = String(data.get('name') ?? '').trim();
+    const description = String(data.get('description') ?? '').trim();
+    const price = Number(data.get('price'));
+
+    if (!id) return fail(400, { error: 'Missing product.' });
+    if (!name || name.length > 80) return fail(400, { error: 'Product name must be 1–80 characters.' });
+    if (description.length > 300) return fail(400, { error: 'Description must be 300 characters or fewer.' });
+    if (!Number.isInteger(price) || price < 0 || price > 100000) {
+      return fail(400, { error: 'Price must be a whole number of EGP.' });
+    }
+
+    const result = await db().execute({
+      sql: 'UPDATE products SET name = ?, description = ?, price = ? WHERE id = ?',
+      args: [name, description, price, id]
+    });
+    if (result.rowsAffected === 0) return fail(404, { error: 'Product not found.' });
+    return { message: `${name} saved.` };
+  },
+
+  createProduct: async ({ request, locals }) => {
+    requireAdmin(locals);
+    await ready();
+    const data = await request.formData();
+    const name = String(data.get('name') ?? '').trim();
+    const description = String(data.get('description') ?? '').trim();
+    const categoryId = String(data.get('categoryId') ?? '');
+    const image = String(data.get('image') ?? '').trim();
+    const price = Number(data.get('price'));
+
+    if (!name || name.length > 80) return fail(400, { error: 'Product name must be 1–80 characters.' });
+    if (description.length > 300) return fail(400, { error: 'Description must be 300 characters or fewer.' });
+    if (!Number.isInteger(price) || price < 0 || price > 100000) {
+      return fail(400, { error: 'Price must be a whole number of EGP.' });
+    }
+
+    const database = db();
+    const category = await database.execute({
+      sql: 'SELECT id FROM categories WHERE id = ?',
+      args: [categoryId]
+    });
+    if (!category.rows[0]) return fail(400, { error: 'Choose an existing category.' });
+
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'item';
+    const id = `${base}-${Date.now().toString(36).slice(-4)}`;
+
+    await database.execute({
+      sql: `INSERT INTO products
+        (id, category_id, name, description, price, image, available, rating, review_count, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, 1, NULL, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM products))`,
+      args: [id, categoryId, name, description, price, image || null]
+    });
+    return { message: `${name} added.` };
+  },
+
+  deleteProduct: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const data = await request.formData();
+    const id = String(data.get('productId') ?? '');
+    if (!id) return fail(400, { error: 'Missing product.' });
+
+    const database = db();
+    await database.execute({
+      sql: 'DELETE FROM option_choices WHERE group_id IN (SELECT id FROM option_groups WHERE product_id = ?)',
+      args: [id]
+    });
+    await database.execute({
+      sql: 'DELETE FROM option_groups WHERE product_id = ?',
+      args: [id]
+    });
+    await database.execute({ sql: 'DELETE FROM products WHERE id = ?', args: [id] });
+    return { message: 'Product removed.' };
+  },
+
+  logout: async ({ cookies }) => {
+    await endSession(cookies);
+    redirect(303, '/admin/login');
+  }
+};

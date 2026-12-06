@@ -1,21 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import SiteHeader from './lib/components/SiteHeader.svelte';
-  import Hero from './lib/components/Hero.svelte';
-  import MenuSection from './lib/components/MenuSection.svelte';
-  import SiteFooter from './lib/components/SiteFooter.svelte';
-  import ProductCustomizer from './lib/components/ProductCustomizer.svelte';
-  import CartBar from './lib/components/CartBar.svelte';
-  import CartDrawer from './lib/components/CartDrawer.svelte';
-  import CheckoutPanel from './lib/components/CheckoutPanel.svelte';
-  import OrderConfirmation from './lib/components/OrderConfirmation.svelte';
-  import OrderTracking from './lib/components/OrderTracking.svelte';
-  import OrderToast from './lib/components/OrderToast.svelte';
-  import { getMenu, subscribeToOrder } from './lib/services/api';
-  import { cart } from './lib/state/cart.svelte';
-  import { tableId, orderContext } from './lib/state/context.svelte';
-  import { notifications } from './lib/state/notifications.svelte';
-  import type { Menu, Product, OrderSnapshot, CartLine } from './lib/types';
+  import SiteHeader from './components/SiteHeader.svelte';
+  import Hero from './components/Hero.svelte';
+  import MenuSection from './components/MenuSection.svelte';
+  import SiteFooter from './components/SiteFooter.svelte';
+  import ProductCustomizer from './components/ProductCustomizer.svelte';
+  import CartBar from './components/CartBar.svelte';
+  import CartDrawer from './components/CartDrawer.svelte';
+  import CheckoutPanel from './components/CheckoutPanel.svelte';
+  import OrderConfirmation from './components/OrderConfirmation.svelte';
+  import OrderTracking from './components/OrderTracking.svelte';
+  import OrderToast from './components/OrderToast.svelte';
+  import { getMenu, subscribeToOrder } from './services/api';
+  import { cart } from './state/cart.svelte';
+  import { tableId, orderContext } from './state/context.svelte';
+  import { notifications } from './state/notifications.svelte';
+  import type { Menu, Product, OrderSnapshot, CartLine } from './types';
 
   let menu = $state<Menu | null>(null);
   let loading = $state(true);
@@ -63,7 +63,11 @@
   });
 
   function scrollToMenu() {
-    document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById('menu')?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start'
+    });
   }
 
   function addLine(line: Omit<CartLine, 'id'>) {

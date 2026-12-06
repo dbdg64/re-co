@@ -206,7 +206,7 @@
               </div>
             </div>
           {/each}
-          <p class="rate-note">Your rating is saved on this device for the demo.</p>
+          <p class="rate-note">Your rating is saved with this order.</p>
           {#if reviewError}<p class="rate-error" role="alert">{reviewError}</p>{/if}
           {#if reviewNotice}<p class="rate-notice" role="status">{reviewNotice}</p>{/if}
           <button

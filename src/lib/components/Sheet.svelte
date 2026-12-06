@@ -21,6 +21,10 @@
   let panel: HTMLElement | null = $state(null);
   let previouslyFocused: HTMLElement | null = null;
 
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const transitionDuration = reduceMotion ? 0 : 260;
+  const fadeDuration = reduceMotion ? 0 : 180;
+
   const focusables = () =>
     panel ? Array.from(panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, textarea, select, [tabindex]:not([tabindex="-1"])')) : [];
 
@@ -72,7 +76,7 @@
       class="scrim"
       aria-label="Dismiss {title}"
       onclick={onClose}
-      transition:fade={{ duration: 180 }}
+      transition:fade={{ duration: fadeDuration }}
     ></button>
     <div
       class="panel"
@@ -82,9 +86,9 @@
       aria-label={title}
       tabindex="-1"
       transition:fly={{
-        y: side === 'bottom' ? 40 : 0,
-        x: side === 'side' ? 40 : 0,
-        duration: 260,
+        y: reduceMotion ? 0 : side === 'bottom' ? 40 : 0,
+        x: reduceMotion ? 0 : side === 'side' ? 40 : 0,
+        duration: transitionDuration,
         easing: cubicOut,
         opacity: 1
       }}

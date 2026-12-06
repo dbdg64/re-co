@@ -1,10 +1,15 @@
+import adapter from '@sveltejs/adapter-vercel';
+import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
 
-// Vercel and local dev serve at '/'. VITE_BASE is only needed for subpath hosts.
 export default defineConfig({
-  base: process.env.VITE_BASE || '/',
-  plugins: [svelte()],
-  build: { cssMinify: 'esbuild' },
+  plugins: [
+    sveltekit({
+      adapter: adapter(),
+      preprocess: vitePreprocess(),
+      alias: { '#lib': 'src/lib' }
+    })
+  ],
   server: { host: true }
 });

@@ -14,6 +14,8 @@
     onView: (id: string) => void;
   } = $props();
 
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const important = $derived(
     order?.status === 'rejected' || order?.status === 'cancelled'
   );
@@ -30,7 +32,12 @@
 </script>
 
 {#if order}
-  <div class="toast-layer" role="status" aria-live="polite" transition:fly={{ y: 28, duration: 260, easing: cubicOut }}>
+  <div
+    class="toast-layer"
+    role="status"
+    aria-live="polite"
+    transition:fly={{ y: reduceMotion ? 0 : 28, duration: reduceMotion ? 0 : 260, easing: cubicOut }}
+  >
     <div class="toast" class:important>
       <span class="toast-icon"><Icon name={important ? 'alert' : 'check-circle'} size={24} /></span>
       <div class="toast-copy">

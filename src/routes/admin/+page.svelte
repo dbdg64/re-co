@@ -1,0 +1,336 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { invalidateAll } from '$app/navigation';
+  import type { OrderSnapshot, OrderStatus } from '#lib/types';
+
+  let { data, form } = $props();
+
+  const time = (iso: string) =>
+    new Date(iso).toLocaleString('en-GB', {
+      timeZone: 'Africa/Cairo',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+
+  const productCount = (categoryId: string) =>
+    data.menu.products.filter((product) => product.categoryId === categoryId).length;
+
+  function confirmDelete(event: MouseEvent) {
+    if (!confirm('Remove this product from the menu? Existing orders are kept.')) {
+      event.preventDefault();
+    }
+  }
+
+  onMount(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      void invalidateAll();
+    }, 20000);
+    return () => clearInterval(timer);
+  });
+
+  const statusOrder: OrderStatus[] = ['pending', 'accepted', 'preparing', 'ready', 'completed', 'rejected', 'cancelled'];
+</script>
+
+<svelte:head>
+  <title>Dashboard · Re&Co</title>
+  <meta name="robots" content="noindex" />
+</svelte:head>
+
+<div class="admin">
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">R</span>
+      <span class="brand-name">Re&amp;Co <em>dashboard</em></span>
+    </a>
+    <div class="who">
+      <span>{data.admin?.username ?? ''}</span>
+      <form method="POST" action="?/logout">
+        <button class="ghost">Sign out</button>
+      </form>
+    </div>
+  </header>
+
+  {#if form?.message}
+    <p class="flash ok" role="status">{form.message}</p>
+  {/if}
+  {#if form?.error}
+    <p class="flash bad" role="alert">{form.error}</p>
+  {/if}
+
+  <section class="stats" aria-label="Today at a glance">
+    <div><span>Active orders</span><strong>{data.stats.active}</strong></div>
+    <div><span>Waiting to accept</span><strong>{data.stats.pending}</strong></div>
+    <div><span>Ready to collect</span><strong>{data.stats.ready}</strong></div>
+    <div><span>Last 24h</span><strong>{data.stats.recent}</strong><small>{data.stats.earned} EGP</small></div>
+  </section>
+
+  <section class="orders" aria-labelledby="orders-title">
+    <div class="section-head">
+      <h2 id="orders-title">Orders</h2>
+      <div class="section-tools">
+        <form method="POST" action="?/toggleOrders">
+          <button class:closed={!data.open} class="toggle">
+            {data.open ? 'Orders open' : 'Orders paused'}
+          </button>
+        </form>
+        <button class="ghost" onclick={() => invalidateAll()}>Refresh</button>
+      </div>
+    </div>
+
+    {#if data.orders.length === 0}
+      <p class="empty">No orders yet. They will appear here the moment a customer sends one.</p>
+    {:else}
+      <div class="order-grid">
+        {#each data.orders as order (order.id)}
+          <article class="order {order.status}">
+            <header>
+              <div>
+                <strong>{order.id}</strong>
+                <span>Table {order.tableId}</span>
+              </div>
+              <span class="pill {order.status}">
+                {data.labels[order.status as OrderStatus]}
+              </span>
+            </header>
+            <p class="time">{time(order.placedAt)}</p>
+
+            <ul class="lines">
+              {#each order.lines as line (line.id)}
+                <li>
+                  <span>
+                    <b>{line.quantity} ×</b> {line.name}
+                    {#if line.options.length}
+                      <small>{line.options.map((option) => option.choiceLabel).join(', ')}</small>
+                    {/if}
+                    {#if line.note}<small class="note">“{line.note}”</small>{/if}
+                  </span>
+                  <span class="amount">{line.unitPrice * line.quantity}</span>
+                </li>
+              {/each}
+            </ul>
+
+            <footer>
+              <strong class="total">{order.total} EGP</strong>
+              {#if data.flow[order.status as OrderStatus].length}
+                <form method="POST" action="?/setStatus" class="status-form">
+                  <input type="hidden" name="orderId" value={order.id} />
+                  {#each data.flow[order.status as OrderStatus] as next (next)}
+                    <button name="status" value={next} class="next {next}">
+                      {data.labels[next as OrderStatus]}
+                    </button>
+                  {/each}
+                </form>
+              {/if}
+            </footer>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  </section>
+
+  <section class="menu" aria-labelledby="menu-title">
+    <div class="section-head">
+      <h2 id="menu-title">Menu</h2>
+      <span class="hint">{data.menu.products.length} products</span>
+    </div>
+
+    {#each data.menu.categories as category (category.id)}
+      <details class="category" open={productCount(category.id) > 0 && data.menu.categories.length <= 3}>
+        <summary>
+          <span>{category.name}</span>
+          <span class="count">{productCount(category.id)}</span>
+        </summary>
+
+        {#each data.menu.products.filter((product) => product.categoryId === category.id) as product (product.id)}
+          <div class="product">
+            <div class="thumb">
+              {#if product.image}
+                <img src={product.image} alt="" loading="lazy" width="56" height="56" />
+              {:else}
+                <span aria-hidden="true">{product.name.slice(0, 1)}</span>
+              {/if}
+            </div>
+
+            <form method="POST" action="?/updateProduct" class="edit">
+              <input type="hidden" name="productId" value={product.id} />
+              <label class="name">
+                <span class="visually-hidden">Name</span>
+                <input name="name" value={product.name} maxlength="80" required />
+              </label>
+              <label class="price">
+                <span class="visually-hidden">Price in EGP</span>
+                <input name="price" type="number" min="0" step="1" value={product.price} required />
+                <span class="egp">EGP</span>
+              </label>
+              <label class="description">
+                <span class="visually-hidden">Description</span>
+                <input name="description" value={product.description} maxlength="300" />
+              </label>
+              <button class="save">Save</button>
+            </form>
+
+            <div class="row-actions">
+              <form method="POST" action="?/toggleProduct">
+                <input type="hidden" name="productId" value={product.id} />
+                <button class="availability" class:off={!product.available}>
+                  {product.available ? 'Available' : 'Sold out'}
+                </button>
+              </form>
+              <form method="POST" action="?/deleteProduct">
+                <input type="hidden" name="productId" value={product.id} />
+                <button class="danger" onclick={confirmDelete}>Delete</button>
+              </form>
+            </div>
+          </div>
+        {/each}
+      </details>
+    {/each}
+
+    <details class="category add">
+      <summary><span>Add a product</span><span class="count">+</span></summary>
+      <form method="POST" action="?/createProduct" class="add-form">
+        <label><span>Name</span><input name="name" maxlength="80" required /></label>
+        <label>
+          <span>Category</span>
+          <select name="categoryId" required>
+            {#each data.menu.categories as category (category.id)}
+              <option value={category.id}>{category.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label><span>Price (EGP)</span><input name="price" type="number" min="0" step="1" required /></label>
+        <label><span>Description</span><input name="description" maxlength="300" /></label>
+        <label><span>Image path (optional)</span><input name="image" placeholder="/images/latte.jpg" /></label>
+        <button class="save">Add product</button>
+      </form>
+    </details>
+  </section>
+
+  <footer class="foot">
+    <span>Re&amp;Co staff dashboard</span>
+    <span class="status-order">{statusOrder.map((status) => data.labels[status]).join(' → ')}</span>
+  </footer>
+</div>
+
+<style>
+  .admin {
+    width: min(100%, 1180px);
+    margin-inline: auto;
+    padding: var(--space-6) var(--gutter) var(--space-12);
+    display: grid;
+    gap: var(--space-6);
+  }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+  .brand { display: inline-flex; align-items: center; gap: var(--space-2); text-decoration: none; }
+  .brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--cta); color: var(--ink-inverse); font-family: var(--font-display); font-size: 1.2rem; }
+  .brand-name { font-family: var(--font-display); font-size: var(--text-xl); }
+  .brand-name em { font-family: var(--font-ui); font-style: normal; font-size: var(--text-sm); opacity: 0.7; }
+  .who { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
+
+  .flash { padding: var(--space-3) var(--space-4); border-radius: var(--radius-s); font-size: var(--text-sm); }
+  .flash.ok { background: color-mix(in srgb, var(--cta) 12%, transparent); border: 1px solid var(--cta); }
+  .flash.bad { background: color-mix(in srgb, var(--cta) 18%, transparent); border: 1px solid var(--cta); color: var(--cta); }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
+  .stats div { display: grid; gap: 2px; padding: var(--space-4); background: color-mix(in srgb, var(--surface) 62%, transparent); border: 1px solid var(--border); border-radius: var(--radius-reg); }
+  .stats span { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; }
+  .stats strong { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 400; line-height: 1; }
+  .stats small { font-size: var(--text-xs); opacity: 0.8; }
+
+  .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-4); }
+  .section-head h2 { font-size: var(--text-2xl); }
+  .section-tools { display: flex; align-items: center; gap: var(--space-2); }
+  .hint { font-size: var(--text-sm); opacity: 0.7; }
+
+  button { font: inherit; cursor: pointer; }
+  .ghost { min-height: 40px; padding: 0 var(--space-4); border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; font-weight: 700; }
+  .ghost:hover { background: var(--surface); }
+
+  .toggle { min-height: 40px; padding: 0 var(--space-4); border: 1px solid var(--cta); border-radius: 999px; background: var(--cta); color: var(--ink-inverse); font-weight: 700; }
+  .toggle.closed { background: transparent; color: var(--cta); }
+
+  .empty { padding: var(--space-8); text-align: center; background: color-mix(in srgb, var(--surface) 45%, transparent); border: 1px dashed var(--border-strong); border-radius: var(--radius-reg); font-size: var(--text-sm); }
+
+  .order-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--space-4); }
+  .order { display: grid; gap: var(--space-3); padding: var(--space-4); background: color-mix(in srgb, var(--bg) 86%, var(--surface)); border: 1px solid var(--border); border-radius: var(--radius-reg); box-shadow: var(--shadow-soft); }
+  .order.pending { border-color: var(--cta); box-shadow: 0 0 0 1px var(--cta), var(--shadow-soft); }
+  .order header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+  .order header div { display: grid; }
+  .order header strong { font-size: var(--text-lg); letter-spacing: 0.02em; }
+  .order header span:not(.pill) { font-size: var(--text-sm); opacity: 0.8; }
+  .time { font-size: var(--text-xs); opacity: 0.65; }
+
+  .pill { padding: 2px 10px; border-radius: 999px; font-size: var(--text-xs); font-weight: 700; background: var(--surface); border: 1px solid var(--border-strong); white-space: nowrap; }
+  .pill.pending { background: var(--cta); color: var(--ink-inverse); border-color: var(--cta); }
+  .pill.ready { background: var(--ink); color: var(--ink-inverse); border-color: var(--ink); }
+
+  .lines { display: grid; gap: 2px; font-size: var(--text-sm); }
+  .lines li { display: flex; justify-content: space-between; gap: var(--space-3); padding-block: 3px; border-bottom: 1px dashed var(--border); }
+  .lines li > span:first-child { display: grid; }
+  .lines small { opacity: 0.7; font-size: var(--text-xs); }
+  .lines .note { font-style: italic; }
+  .amount { font-variant-numeric: tabular-nums; opacity: 0.85; }
+
+  .order footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  .total { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .status-form { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .next { min-height: 38px; padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; font-size: var(--text-sm); font-weight: 700; }
+  .next:hover { background: var(--surface); }
+  .next.accepted, .next.preparing { border-color: var(--secondary); }
+  .next.ready { background: var(--ink); color: var(--ink-inverse); border-color: var(--ink); }
+  .next.rejected, .next.cancelled { color: var(--cta); border-color: var(--cta); }
+
+  .category { border: 1px solid var(--border); border-radius: var(--radius-reg); overflow: hidden; background: color-mix(in srgb, var(--surface) 35%, transparent); }
+  .category + .category { margin-top: var(--space-3); }
+  .category summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); cursor: pointer; font-weight: 700; }
+  .category summary::marker { content: ''; }
+  .count { font-size: var(--text-xs); padding: 2px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
+
+  .product { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+  .thumb { width: 56px; height: 56px; border-radius: var(--radius-s); overflow: hidden; background: var(--surface); display: grid; place-items: center; font-family: var(--font-display); font-size: var(--text-xl); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+  .edit { display: grid; grid-template-columns: minmax(120px, 1.2fr) 90px minmax(120px, 1.6fr) auto; gap: var(--space-2); align-items: center; min-width: 0; }
+  .edit input { width: 100%; min-height: 40px; padding: 0 var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xs); font-size: var(--text-sm); }
+  .price { position: relative; display: block; }
+  .price input { padding-right: 40px; }
+  .egp { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 10px; opacity: 0.6; pointer-events: none; }
+  .save { min-height: 40px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-xs); background: var(--ink); color: var(--ink-inverse); font-size: var(--text-sm); font-weight: 700; }
+  .save:hover { background: var(--cta); }
+
+  .row-actions { display: grid; gap: var(--space-1); }
+  .availability { width: 100%; min-height: 32px; padding: 0 var(--space-2); border-radius: 999px; border: 1px solid var(--cta); background: color-mix(in srgb, var(--cta) 14%, transparent); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+  .availability.off { border-color: var(--border-strong); background: transparent; opacity: 0.75; }
+  .danger { width: 100%; min-height: 32px; border: 0; background: transparent; color: var(--cta); font-size: var(--text-xs); text-decoration: underline; }
+
+  .add-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); padding: var(--space-4); border-top: 1px solid var(--border); }
+  .add-form label { display: grid; gap: var(--space-1); font-size: var(--text-xs); font-weight: 700; }
+  .add-form input, .add-form select { min-height: 42px; padding: 0 var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xs); font-size: var(--text-sm); font-weight: 400; }
+  .add-form .save { grid-column: 1 / -1; min-height: 46px; }
+
+  .foot { display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; padding-top: var(--space-4); border-top: 1px solid var(--border); font-size: var(--text-xs); opacity: 0.7; }
+
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .product { grid-template-columns: 48px minmax(0, 1fr); }
+    .thumb { width: 48px; height: 48px; }
+    .edit { grid-template-columns: minmax(0, 1fr) 90px; }
+    .edit .description { grid-column: 1 / -1; }
+    .row-actions { grid-column: 1 / -1; display: flex; gap: var(--space-2); }
+    .availability { width: auto; padding-inline: var(--space-3); }
+    .danger { width: auto; padding-inline: var(--space-2); }
+  }
+
+  @media (max-width: 560px) {
+    .stats { grid-template-columns: 1fr 1fr; }
+    .add-form { grid-template-columns: 1fr; }
+    .status-form { width: 100%; }
+    .next { flex: 1; }
+  }
+</style>

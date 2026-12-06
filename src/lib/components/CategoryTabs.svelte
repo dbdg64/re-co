@@ -16,6 +16,9 @@
   let canScrollLeft = $state(false);
   let canScrollRight = $state(false);
 
+  const scrollBehavior: ScrollBehavior =
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+
   function updateScrollState() {
     if (!container) return;
     canScrollLeft = container.scrollLeft > 8;
@@ -40,7 +43,7 @@
     const el = container.querySelector<HTMLElement>(`[data-cat="${activeId}"]`);
     if (!el) return;
     const target = el.offsetLeft - (container.clientWidth - el.offsetWidth) / 2;
-    container.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+    container.scrollTo({ left: Math.max(0, target), behavior: scrollBehavior });
   });
 
   /** Arrows step one category at a time; the active-tab effect centres it. */
@@ -65,6 +68,8 @@
       event.key === 'ArrowRight' ? Math.min(tabs.length - 1, current + 1) :
       Math.max(0, current - 1);
     tabs[next].focus();
+    const nextId = categories[next]?.id;
+    if (nextId) onChange(nextId);
   }
 </script>
 
@@ -74,7 +79,7 @@
     class="scroll-btn"
     class:is-hidden={!canScrollLeft}
     disabled={!canScrollLeft}
-    aria-label="Scroll categories left"
+    aria-label="Previous category"
     onclick={() => step(-1)}
   >
     <Icon name="chevron-left" size={18} />
@@ -82,7 +87,7 @@
 
   <div
     class="tabs"
-    role="group"
+    role="tablist"
     aria-label="Menu categories"
     bind:this={container}
   >
@@ -91,8 +96,12 @@
         type="button"
         class="tab"
         class:active={category.id === activeId}
+        id={`category-tab-${category.id}`}
+        role="tab"
+        aria-selected={category.id === activeId}
+        aria-controls={`category-panel-${category.id}`}
+        tabindex={category.id === activeId ? 0 : -1}
         data-cat={category.id}
-        aria-pressed={category.id === activeId}
         onclick={() => onChange(category.id)}
         onkeydown={handleKeydown}
       >
@@ -106,7 +115,7 @@
     class="scroll-btn"
     class:is-hidden={!canScrollRight}
     disabled={!canScrollRight}
-    aria-label="Scroll categories right"
+    aria-label="Next category"
     onclick={() => step(1)}
   >
     <Icon name="chevron-right" size={18} />
@@ -119,20 +128,33 @@
   .scroll-btn {
     display: grid;
     place-items: center;
-    flex: none;
+    flex: 0 0 44px;
+    min-width: 0;
     width: 44px;
     height: 44px;
+    padding: 0;
+    overflow: hidden;
     border: 1px solid rgb(255 255 255 / 42%);
     border-radius: 50%;
     background: rgb(217 194 173 / 55%);
     color: var(--ink);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    transition: background var(--duration) var(--ease-out), opacity var(--duration) var(--ease-out);
+    transition:
+      flex-basis var(--duration) var(--ease-out),
+      width var(--duration) var(--ease-out),
+      opacity var(--duration) var(--ease-out),
+      border-width var(--duration) var(--ease-out);
   }
   .scroll-btn:hover:not(:disabled) { background: rgb(217 194 173 / 82%); }
   .scroll-btn:active:not(:disabled) { transform: scale(0.96); }
-  .scroll-btn.is-hidden { opacity: 0; pointer-events: none; }
+  .scroll-btn.is-hidden {
+    flex-basis: 0;
+    width: 0;
+    border-width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
 
   .tabs {
     position: relative;
@@ -177,5 +199,10 @@
 
   @supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) {
     .tabs, .scroll-btn { background: var(--surface); }
+  }
+
+  /* When every category fits, distribute them evenly across the full bar. */
+  @media (min-width: 1024px) {
+    .tab { flex: 1 1 0; }
   }
 </style>

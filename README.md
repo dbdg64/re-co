@@ -1,67 +1,116 @@
-# Re&Co — customer ordering prototype
+# Re&Co
 
-A mobile-first, table-aware digital menu prototype built with **Svelte 5 + Vite + TypeScript**.
+A table-aware coffee-shop ordering app: a phone-first customer menu, a staff
+dashboard for orders and the catalogue, and a small API in one SvelteKit
+project.
 
-## Run
+Built with **Svelte 5 + SvelteKit 3 + TypeScript** and a **SQLite-compatible
+libsql** database (a local file in development, Turso or another libsql host in
+production).
+
+## Run locally
 
 ```bash
 npm install
+cp .env.example .env
 npm run dev
 ```
 
-Open the QR-style entry with a table identifier, for example:
+Open the QR-style entry with a table identifier:
 
 ```
 http://localhost:5173/?table=12
 ```
 
-Without `?table=`, the interface still works for browsing but clearly reports that no table was detected and disables order submission.
+Without `?table=`, the menu still works for browsing, but the cart explains
+that ordering needs a table and the server rejects the order.
 
-## Demo menu data
+Staff dashboard: <http://localhost:5173/admin/login>
 
-The menu is **clearly labelled sample data**, not Re&Co's real menu. No public Re&Co menu exists online.
+- Development credentials: `admin` / `reco-admin`
+- Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` before the first run to seed your own.
+- The account is seeded only into an empty database. Delete `local.db` to reseed.
 
-- `src/lib/data/menu.ts` has 7 categories and 25 items. Names, categories and EGP prices are representative, referenced from published Cairo café menus — [SKY9](https://sky9eg.com/menu/) and [Arabica Express via EGMenus](https://www.egmenus.com/restaurant/arabica-express). Option price deltas (Large +15 EGP, oat milk +50, extra shot +35, flavour +30) follow those menus' published additions.
-- Product photos in `public/images/` are licensed Wikimedia Commons images, optimized for the prototype. Full source, license and author details are in `ATTRIBUTION.md`.
-- Per-item ratings and review counts in `menu.ts` are demo values, not real customer reviews. In production they must come from a backend review aggregate; do not present invented social proof as real.
-- Customers can rate items they ordered from the tracking panel once the order is **Ready** or **Completed**. `submitReview()` sends only `{ orderId, productId, rating }`; the prototype adapter validates the order state and item, then saves the rating locally. Cards show "You rated N out of 5". Production must validate server-side and deduplicate by order + item — no account is needed.
-- The UI flags the menu as "Sample menu" and the footer says "Prototype menu — sample items and prices."
+## Environment
 
-Replace the demo data with the backend catalogue and the café's own photography before production.
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | libsql/Turso URL. Defaults to `file:local.db` in development. |
+| `DATABASE_AUTH_TOKEN` | Token for a hosted libsql/Turso database. |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | First staff account, seeded into an empty database. |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Optional new-order notifications. |
+| `CRON_SECRET` | Protects the Telegram retry endpoint. |
 
-## What is real here
+## How it is organised
 
-- Design tokens from `colors` and the variables in `Re&Co.fig` (9 colors, radii 4/8/16/24/32).
-- Self-hosted **Inria Sans**, **Inria Serif**, and one restrained **Great Vibes** accent.
-- Responsive layout, keyboard-operable flows, labelled controls, visible focus, loading/empty/error/unavailable states.
-- A typed service boundary in `src/lib/services/api.ts`.
+```
+src/routes/
+  +page.svelte              customer menu (client-rendered)
+  admin/                    protected dashboard (orders, menu, availability)
+  admin/login/              staff sign in
+  api/menu/                 public catalogue
+  api/orders/               create an order
+  api/orders/[id]/          track an order
+  api/orders/[id]/reviews/   rate an item after the order is ready
+  api/telegram/dispatch/    retry failed notifications (cron)
+src/lib/
+  components/               customer UI
+  server/                   database, catalogue, orders, auth, Telegram
+  services/api.ts           the browser's only door to the backend
+  state/                    cart, table context, notifications
+```
 
-## What is prototype only
+`src/lib/server/*` is server-only. The browser talks to it through the HTTP
+endpoints, never by importing it.
 
-- Orders are kept in memory for the current session; a last-order reference is kept in `localStorage` so tracking works on reload.
-- Order status is simulated: it advances through Pending → Accepted → Preparing → Ready → Completed every 7 seconds. "Check again" is throttled to one request per second and disabled while a check is in flight. Orders and their status are kept in `localStorage`, so tracking survives reloads and hot module replacement. No backend is involved.
-- When an order becomes **Ready** (or is rejected/cancelled), an in-page toast appears even if the tracking panel is closed or the tab is in the background, and the tab title shows the state. "View order" opens tracking. If the customer opts in via **Enable order alerts** in the confirmation sheet, the registered service worker also shows a browser notification; this works while the browser is open but cannot reach a fully closed browser. True background push requires a backend push service. Browser alerts need a secure origin (HTTPS/localhost); the in-page toast works everywhere.
+## Backend rules the code enforces
 
-## Backend contract
+- The browser sends only product IDs, option IDs, quantities and an optional
+  note. **Prices and totals are always recalculated on the server.**
+- QR table identifiers are checked against the `tables` table.
+- Required option groups are enforced, and each choice must belong to that
+  product.
+- The order, its line snapshots and a Telegram outbox row are written in one
+  transaction. A Telegram failure can never lose an order.
+- Order IDs are unguessable (`RC-` plus a random code), so tracking links are
+  not enumerable.
+- Reviews require a real order containing the item, a ready/completed order,
+  and are deduplicated by order + item.
+- Admin data and mutations require a signed staff session. Dashboard actions
+  re-check the session on the server.
 
-Production must keep these rules:
+## Database
 
-- The backend is the source of truth for catalogue, availability, prices, totals, and order state.
-- The browser sends only product IDs, option IDs, quantities, and an optional note — **never a price or total** (`OrderRequest` in `src/lib/types.ts`).
-- Table identifiers from the QR code are validated server-side.
-- Customers need no account.
-- Staff dashboard access requires authentication.
-- Orders are persisted before any Telegram notification; notification failures must never lose an order, and retries must be possible.
-- Dashboard and Telegram bot talk to the same backend as this frontend.
-- Reviews are validated and deduplicated server-side by order + item; the browser never submits an aggregate or a price.
+The schema is created and the demo catalogue is seeded automatically on first
+use (`src/lib/server/db.ts`). The customer menu data originally lived in
+`src/lib/data/menu.ts`; that file is now the seed source.
+
+The menu is **clearly labelled sample data**, not Re&Co's real menu. Names,
+categories and EGP prices are representative, referenced from published Cairo
+café menus ([SKY9](https://sky9eg.com/menu/) and [Arabica Express via
+EGMenus](https://www.egmenus.com/restaurant/arabica-express)). Product photos
+are licensed Wikimedia Commons images; see `ATTRIBUTION.md`. Ratings and review
+counts start as demo values and are updated by real reviews.
+
+## Deploy
+
+Vercel builds the project with `@sveltejs/adapter-vercel` (`npm run build`).
+
+1. Create a libsql-compatible database (for example Turso) and note its URL and
+   auth token.
+2. Add `DATABASE_URL`, `DATABASE_AUTH_TOKEN`, `ADMIN_USERNAME` and
+   `ADMIN_PASSWORD` to the Vercel project.
+3. Optionally add the Telegram variables.
+4. Deploy. The schema and demo catalogue seed themselves on the first request.
+
+## Checks
+
+```bash
+npm run check   # svelte-check
+npm run build
+```
 
 ## Design notes
 
-`PRODUCT.md` records product truth; `DESIGN.md` records the visual system. The greys and Inter in `wireframe.png` were scratch placeholders, not the identity.
-
-FigCraft MCP was initially configured with a non-existent package (`npx figcraft-mcp`, npm 404). The working server ships with the FigCraft desktop app as `figcraft-cli mcp --headless --automation-read-root <dir> --automation-write-root <dir>`. It was verified by opening `Re&Co.fig` through MCP and rendering the Mobile frame. The design was also parsed directly from its binary archive as a cross-check.
-# re-co
-# re-co
-# re-co
-# re-co
-# re-co
+`PRODUCT.md` records product truth and `DESIGN.md` records the visual system.
+The palette comes from `colors` and the variables in `Re&Co.fig`.

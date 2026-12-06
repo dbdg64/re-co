@@ -1,199 +1,89 @@
-import { sampleMenu } from '../data/menu';
 import type {
-  Menu, OrderRequest, OrderSnapshot, OrderStatus, ReviewReceipt, ReviewRequest
+  Menu,
+  OrderRequest,
+  OrderSnapshot,
+  ReviewReceipt,
+  ReviewRequest
 } from '../types';
 
 /**
- * PROTOTYPE ADAPTER.
- * The real backend replaces these functions with HTTP calls and a real-time
- * channel (WebSocket/SSE). Its responses keep the same shape: prices and totals
- * are always server values; the browser never submits either.
+ * Client for the Re&Co API. The browser sends identifiers only; the server
+ * recalculates every price and total from the database.
  */
-const latency = () => new Promise<void>((resolve) => setTimeout(resolve, 280));
-
-/** Keep catalogue and orders alive across Vite hot module replacement. */
-type HotData = { catalogue?: Menu; orders?: Map<string, OrderSnapshot> };
-const hot = import.meta.hot;
-const globalKey = '__reco_api_state__';
-const globals = globalThis as Record<string, unknown>;
-const shared: HotData = (globals[globalKey] as HotData | undefined) ?? {};
-globals[globalKey] = shared;
-
-let catalogue: Menu | undefined = shared.catalogue;
-
-export async function getMenu(): Promise<Menu> {
-  await latency();
-  catalogue = structuredClone(sampleMenu);
-  shared.catalogue = catalogue;
-  return catalogue;
-}
-
-const ORDER_STORAGE = 'reco-orders';
-
-function loadOrders(): Map<string, OrderSnapshot> {
-  try {
-    const raw = localStorage.getItem(ORDER_STORAGE);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Record<string, OrderSnapshot>;
-      if (parsed && typeof parsed === 'object') return new Map(Object.entries(parsed));
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      ...(init?.body ? { 'content-type': 'application/json' } : {}),
+      ...init?.headers
     }
-  } catch {
-    // Corrupt or unavailable storage must not break the prototype.
-  }
-  return new Map();
-}
-
-function persistOrders(): void {
-  try {
-    localStorage.setItem(ORDER_STORAGE, JSON.stringify(Object.fromEntries(storedOrders)));
-  } catch {
-    // Orders remain available in memory for this session.
-  }
-}
-
-const storedOrders: Map<string, OrderSnapshot> = shared.orders ?? loadOrders();
-shared.orders = storedOrders;
-
-const PROGRESSION: OrderStatus[] = ['pending', 'accepted', 'preparing', 'ready', 'completed'];
-const UPDATE_INTERVAL = 7000;
-
-type OrderListener = (order: OrderSnapshot | null) => void;
-type OrderChannel = { listeners: Set<OrderListener>; timer: ReturnType<typeof setInterval> | null };
-const channels = new Map<string, OrderChannel>();
-
-export async function submitOrder(request: OrderRequest): Promise<OrderSnapshot> {
-  await latency();
-  if (!request.tableId) {
-    throw new Error('This order has no table. Open the menu using your table QR code.');
-  }
-  if (request.lines.length === 0) {
-    throw new Error('Your cart is empty. Add something from the menu first.');
-  }
-
-  const source = catalogue ?? sampleMenu;
-  const lines = request.lines.map((line, index) => {
-    const product = source.products.find((p) => p.id === line.productId);
-    if (!product) throw new Error('An item is no longer on the menu. Review your cart and try again.');
-    if (!product.available) throw new Error(`${product.name} is sold out. Remove it from your cart.`);
-
-    const selected = product.options.flatMap((group) =>
-      line.optionIds
-        .map((id) => group.choices.find((choice) => choice.id === id))
-        .filter((choice) => choice !== undefined)
-        .map((choice) => ({
-          groupId: group.id,
-          groupLabel: group.label,
-          choiceId: choice.id,
-          choiceLabel: choice.label,
-          priceDelta: choice.priceDelta
-        }))
-    );
-
-    return {
-      id: `line-${index}-${product.id}`,
-      productId: product.id,
-      name: product.name,
-      unitPrice: product.price + selected.reduce((sum, o) => sum + o.priceDelta, 0),
-      quantity: line.quantity,
-      options: selected,
-      note: line.note
-    };
   });
 
-  // Server-owned total. The prototype adapter computes it from catalogue prices.
-  const order: OrderSnapshot = {
-    id: `RC-${Math.floor(1000 + Math.random() * 9000)}`,
-    tableId: request.tableId,
-    status: 'pending',
-    placedAt: new Date().toISOString(),
-    lines,
-    total: lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0)
-  };
-  storedOrders.set(order.id, order);
-  persistOrders();
-  return structuredClone(order);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `The request failed (${response.status}). Please try again.`);
+  }
+  return (await response.json()) as T;
 }
 
-/**
- * Prototype review endpoint. The real backend performs these checks authoritatively,
- * deduplicates by order + item, and updates the aggregate it serves to the catalogue.
- * No customer identity or price is submitted.
- */
-export async function submitReview(request: ReviewRequest): Promise<ReviewReceipt> {
-  await latency();
-  if (!Number.isInteger(request.rating) || request.rating < 1 || request.rating > 5) {
-    throw new Error('Choose a rating between 1 and 5 stars.');
-  }
-  const order = storedOrders.get(request.orderId);
-  if (!order) throw new Error('We could not find that order. Ask at the counter if you need help.');
-  if (order.status !== 'ready' && order.status !== 'completed') {
-    throw new Error('You can rate items once your order is ready.');
-  }
-  if (!order.lines.some((line) => line.productId === request.productId)) {
-    throw new Error('That item is not in this order.');
-  }
-  return {
-    orderId: request.orderId,
-    productId: request.productId,
-    rating: request.rating,
-    acceptedAt: new Date().toISOString()
-  };
+export async function getMenu(): Promise<Menu> {
+  return request<Menu>('/api/menu');
 }
 
-function snapshot(id: string): OrderSnapshot | null {
-  const order = storedOrders.get(id);
-  return order ? structuredClone(order) : null;
+export async function submitOrder(order: OrderRequest): Promise<OrderSnapshot> {
+  return request<OrderSnapshot>('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify(order)
+  });
 }
 
 export async function getOrder(id: string): Promise<OrderSnapshot> {
-  await latency();
-  const order = snapshot(id);
-  if (!order) throw new Error('We could not find that order. Check the order number and try again.');
-  return order;
+  return request<OrderSnapshot>(`/api/orders/${encodeURIComponent(id)}`);
 }
+
+export async function submitReview(review: ReviewRequest): Promise<ReviewReceipt> {
+  return request<ReviewReceipt>(`/api/orders/${encodeURIComponent(review.orderId)}/reviews`, {
+    method: 'POST',
+    body: JSON.stringify({ productId: review.productId, rating: review.rating })
+  });
+}
+
+const POLL_INTERVAL = 6000;
 
 /**
- * Simulated live order channel. One timer per order, one shared stream for all
- * listeners. In production this is a WebSocket/SSE subscription; the component
- * contract (callback + unsubscribe) stays the same.
+ * Live order updates over short polling. The component contract is the same as
+ * a future WebSocket/SSE channel: a callback plus an unsubscribe function.
  */
-export function subscribeToOrder(id: string, listener: OrderListener): () => void {
-  let channel = channels.get(id);
-  if (!channel) {
-    channel = { listeners: new Set(), timer: null };
-    channels.set(id, channel);
-  }
-  channel.listeners.add(listener);
-  listener(snapshot(id));
+export function subscribeToOrder(
+  id: string,
+  listener: (order: OrderSnapshot | null) => void
+): () => void {
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let hasData = false;
+  let lastSignature = '';
 
-  if (channel.timer === null && storedOrders.has(id)) {
-    channel.timer = setInterval(() => {
-      const order = storedOrders.get(id);
-      if (!order) return;
-      const index = PROGRESSION.indexOf(order.status);
-      if (index >= 0 && index < PROGRESSION.length - 1) {
-        order.status = PROGRESSION[index + 1];
-        persistOrders();
+  const tick = async (): Promise<void> => {
+    try {
+      const order = await getOrder(id);
+      hasData = true;
+      const signature = `${order.status}:${order.total}:${order.lines.length}`;
+      if (active && signature !== lastSignature) {
+        lastSignature = signature;
+        listener(order);
       }
-      const current = snapshot(id);
-      for (const notify of channel?.listeners ?? []) notify(current);
-    }, UPDATE_INTERVAL);
-  }
+    } catch {
+      // Keep the last known state on transient failures; report a miss only
+      // when nothing has ever loaded.
+      if (active && !hasData) listener(null);
+    }
+    if (active) timer = setTimeout(tick, POLL_INTERVAL);
+  };
+
+  void tick();
 
   return () => {
-    const active = channels.get(id);
-    if (!active) return;
-    active.listeners.delete(listener);
-    if (active.listeners.size === 0) {
-      if (active.timer !== null) clearInterval(active.timer);
-      channels.delete(id);
-    }
+    active = false;
+    if (timer) clearTimeout(timer);
   };
 }
-
-hot?.dispose(() => {
-  for (const channel of channels.values()) {
-    if (channel.timer !== null) clearInterval(channel.timer);
-  }
-  channels.clear();
-});
