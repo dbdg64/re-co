@@ -290,9 +290,9 @@ const SCHEMA = [
 ];
 
 async function migrateAndSeed(): Promise<void> {
-  for (const statement of SCHEMA) {
-    await database.execute(statement);
-  }
+  // One transaction (one round trip on Neon) for all idempotent DDL.
+  await database.batch(SCHEMA.map((sql) => ({ sql })));
+
   await seedSettings();
   await seedMenu();
   await seedTables();
