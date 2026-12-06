@@ -377,6 +377,46 @@ export async function listOrders(limit = 100): Promise<OrderSnapshot[]> {
   return snapshotsFor(result.rows as unknown as OrderRow[]);
 }
 
+/** Cancels pending orders that have waited longer than their lifetime. */
+export async function cancelStalePending(minutes: number): Promise<number> {
+  await ready();
+  const cutoff = new Date(Date.now() - minutes * 60 * 1000).toISOString();
+  const result = await db().execute({
+    sql: `UPDATE orders SET status = 'cancelled', updated_at = ?
+      WHERE status = 'pending' AND created_at < ? RETURNING id`,
+    args: [new Date().toISOString(), cutoff]
+  });
+  return result.rows.length;
+}
+
+export interface OrderMonth {
+  month: string;
+  orders: number;
+}
+
+/** Months that contain orders, newest first. */
+export async function listOrderMonths(): Promise<OrderMonth[]> {
+  await ready();
+  const result = await db().execute(
+    `SELECT substring(created_at, 1, 7) AS month, COUNT(*) AS orders
+      FROM orders GROUP BY month ORDER BY month DESC`
+  );
+  return result.rows.map((row) => ({
+    month: String(row.month),
+    orders: Number(row.orders)
+  }));
+}
+
+export async function listOrdersForMonth(month: string): Promise<OrderSnapshot[]> {
+  await ready();
+  const result = await db().execute({
+    sql: `SELECT id, table_id, status, total, note, created_at FROM orders
+      WHERE substring(created_at, 1, 7) = ? ORDER BY created_at DESC LIMIT 500`,
+    args: [month]
+  });
+  return snapshotsFor(result.rows as unknown as OrderRow[]);
+}
+
 export async function updateOrderStatus(id: string, status: OrderStatus): Promise<void> {
   await ready();
   const database = db();

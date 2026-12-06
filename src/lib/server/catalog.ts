@@ -126,3 +126,23 @@ export async function setOrdersOpen(open: boolean): Promise<void> {
     args: [open ? '1' : '0']
   });
 }
+
+/** Minutes an unaccepted pending order may wait before it is auto-cancelled. */
+export async function getPendingLifetime(): Promise<number> {
+  await ready();
+  const result = await db().execute({
+    sql: `SELECT value FROM settings WHERE key = 'pending_lifetime_minutes'`,
+    args: []
+  });
+  const minutes = Number(result.rows[0]?.value);
+  return Number.isInteger(minutes) && minutes >= 5 && minutes <= 240 ? minutes : 30;
+}
+
+export async function setPendingLifetime(minutes: number): Promise<void> {
+  await ready();
+  await db().execute({
+    sql: `INSERT INTO settings (key, value) VALUES ('pending_lifetime_minutes', ?)
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    args: [String(minutes)]
+  });
+}

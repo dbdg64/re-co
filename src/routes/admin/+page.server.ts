@@ -1,7 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { getMenu, isOrdersOpen, setOrdersOpen } from '#lib/server/catalog';
+import { getMenu, getPendingLifetime, isOrdersOpen, setOrdersOpen, setPendingLifetime } from '#lib/server/catalog';
 import {
+  cancelStalePending,
+  listOrderMonths,
   listOrders,
+  listOrdersForMonth,
   OrderError,
   STATUS_FLOW,
   STATUS_LABELS,
@@ -10,15 +13,67 @@ import {
 import { db, ready } from '#lib/server/db';
 import { endSession } from '#lib/server/auth';
 import { deleteProductImage, ImageError, saveProductImage } from '#lib/server/images';
-import type { OrderStatus } from '#lib/types';
+import type { OrderSnapshot, OrderStatus } from '#lib/types';
 
-export async function load() {
-  const [orders, menu, open] = await Promise.all([listOrders(100), getMenu(), isOrdersOpen()]);
+interface GraphDay {
+  day: number;
+  orders: number;
+  revenue: number;
+  orderHeight: number;
+  revenueHeight: number;
+}
+
+function buildMonthGraph(month: string, orders: OrderSnapshot[]): GraphDay[] {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const dayCount = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const days: GraphDay[] = Array.from({ length: dayCount }, (_, index) => ({
+    day: index + 1,
+    orders: 0,
+    revenue: 0,
+    orderHeight: 0,
+    revenueHeight: 0
+  }));
+
+  for (const order of orders) {
+    const bucket = days[Number(order.placedAt.slice(8, 10)) - 1];
+    if (!bucket) continue;
+    bucket.orders += 1;
+    if (order.status !== 'rejected' && order.status !== 'cancelled') {
+      bucket.revenue += order.total;
+    }
+  }
+
+  const maxOrders = Math.max(1, ...days.map((day) => day.orders));
+  const maxRevenue = Math.max(1, ...days.map((day) => day.revenue));
+  for (const day of days) {
+    day.orderHeight = Math.round((day.orders / maxOrders) * 100);
+    day.revenueHeight = Math.round((day.revenue / maxRevenue) * 100);
+  }
+  return days;
+}
+
+export async function load({ url }) {
+  const lifetime = await getPendingLifetime();
+  const expired = await cancelStalePending(lifetime);
+
+  const [orders, menu, open, months] = await Promise.all([
+    listOrders(100),
+    getMenu(),
+    isOrdersOpen(),
+    listOrderMonths()
+  ]);
 
   const active = orders.filter((order) => !['completed', 'rejected', 'cancelled'].includes(order.status));
   const since = Date.now() - 24 * 60 * 60 * 1000;
   const recent = orders.filter((order) => new Date(order.placedAt).getTime() >= since);
   const earned = recent
+    .filter((order) => order.status !== 'rejected' && order.status !== 'cancelled')
+    .reduce((sum, order) => sum + order.total, 0);
+
+  const requestedMonth = url.searchParams.get('month');
+  const month = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : null;
+  const monthOrders = month ? await listOrdersForMonth(month) : [];
+  const monthRevenue = monthOrders
     .filter((order) => order.status !== 'rejected' && order.status !== 'cancelled')
     .reduce((sum, order) => sum + order.total, 0);
 
@@ -28,6 +83,23 @@ export async function load() {
     open,
     flow: STATUS_FLOW,
     labels: STATUS_LABELS,
+    lifetime,
+    expired,
+    all: url.searchParams.get('all') === '1',
+    recentCutoff: new Date(since).toISOString(),
+    months,
+    month,
+    monthOrders,
+    monthStats: month
+      ? {
+          orders: monthOrders.length,
+          revenue: monthRevenue,
+          cancelled: monthOrders.filter(
+            (order) => order.status === 'rejected' || order.status === 'cancelled'
+          ).length
+        }
+      : null,
+    graph: month ? buildMonthGraph(month, monthOrders) : null,
     stats: {
       active: active.length,
       pending: orders.filter((order) => order.status === 'pending').length,
@@ -55,6 +127,17 @@ export const actions = {
       throw cause;
     }
     return { message: `${orderId} is now ${STATUS_LABELS[status] ?? status}.` };
+  },
+
+  setPendingLifetime: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const data = await request.formData();
+    const minutes = Number(data.get('minutes'));
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 240) {
+      return fail(400, { error: 'Pending lifetime must be between 5 and 240 minutes.' });
+    }
+    await setPendingLifetime(minutes);
+    return { message: `Unaccepted orders will be cancelled after ${minutes} minutes.` };
   },
 
   toggleOrders: async ({ locals }) => {

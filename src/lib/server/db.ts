@@ -385,9 +385,14 @@ async function seedTables(): Promise<void> {
 }
 
 async function seedSettings(): Promise<void> {
-  await database.execute({
-    sql: `INSERT INTO settings (key, value) VALUES ('orders_open', '1') ON CONFLICT (key) DO NOTHING`
-  });
+  await database.batch([
+    {
+      sql: `INSERT INTO settings (key, value) VALUES ('orders_open', '1') ON CONFLICT (key) DO NOTHING`
+    },
+    {
+      sql: `INSERT INTO settings (key, value) VALUES ('pending_lifetime_minutes', '30') ON CONFLICT (key) DO NOTHING`
+    }
+  ]);
 }
 
 async function seedAdmin(): Promise<void> {

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
-  import type { OrderSnapshot, OrderStatus } from '#lib/types';
+  import { enhance, type SubmitFunction } from '$app/forms';
+  import type { OrderSnapshot, OrderStatus, Product } from '#lib/types';
 
   let { data, form } = $props();
 
@@ -40,6 +41,32 @@
     preparing: 'ready',
     ready: 'completed'
   };
+  const visibleCompleted = $derived(
+    data.all
+      ? completed
+      : completed.filter((order) => order.placedAt >= data.recentCutoff)
+  );
+  const visibleClosed = $derived(
+    data.all ? closed : closed.filter((order) => order.placedAt >= data.recentCutoff)
+  );
+  const hiddenOlder = $derived(
+    completed.length - visibleCompleted.length + (closed.length - visibleClosed.length)
+  );
+
+  const monthLabel = (month: string) =>
+    new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date(`${month}-01T00:00:00Z`));
+
+  function query(params: { month?: string | null; all?: boolean }): string {
+    const search = new URLSearchParams();
+    const month = params.month === undefined ? data.month : params.month;
+    const all = params.all === undefined ? data.all : params.all;
+    if (month) search.set('month', month);
+    if (all) search.set('all', '1');
+    const value = search.toString();
+    return value ? `?${value}` : '?';
+  }
+
   const ACTION_LABEL: Record<OrderStatus, string> = {
     pending: 'Pending',
     accepted: 'Accept order',
@@ -153,6 +180,25 @@
     if (fresh.length > 0) playAlert();
   });
 
+  // ---- Availability: optimistic, no page refresh ----
+  let availability = $state<Record<string, boolean>>({});
+
+  function isAvailable(product: Product): boolean {
+    return availability[product.id] ?? product.available;
+  }
+
+  const submitAvailability = (product: Product): SubmitFunction => {
+    return () => {
+      availability[product.id] = !isAvailable(product);
+      return async ({ result, update }) => {
+        if (result.type === 'failure' || result.type === 'error') {
+          delete availability[product.id];
+          await update();
+        }
+      };
+    };
+  };
+
   // ---- Live updates ----
   onMount(() => {
     now = Date.now();
@@ -236,7 +282,7 @@
     <footer>
       <strong class="total">{order.total} EGP</strong>
       {#if data.flow[status].length}
-        <form method="POST" action="?/setStatus" class="status-form">
+        <form method="POST" action="?/setStatus" class="status-form" use:enhance>
           <input type="hidden" name="orderId" value={order.id} />
           {#if primary}
             <button name="status" value={primary} class="primary-action {primary}">
@@ -295,7 +341,7 @@
     <div class="section-head">
       <h2 id="orders-title">Orders</h2>
       <div class="section-tools">
-        <form method="POST" action="?/toggleOrders">
+        <form method="POST" action="?/toggleOrders" use:enhance>
           <button class:closed={!data.open} class="toggle">
             {data.open ? 'Orders open' : 'Orders paused'}
           </button>
@@ -313,6 +359,21 @@
       </div>
     </div>
 
+    <form method="POST" action="?/setPendingLifetime" class="lifetime" use:enhance>
+      <label>
+        Auto-cancel unaccepted orders after
+        <input name="minutes" type="number" min="5" max="240" step="1" value={data.lifetime} />
+        min
+      </label>
+      <button class="ghost">Save</button>
+    </form>
+
+    {#if data.expired > 0}
+      <p class="note" role="status">
+        {data.expired} stale pending order{data.expired === 1 ? ' was' : 's were'} auto-cancelled.
+      </p>
+    {/if}
+
     {#if data.orders.length === 0}
       <p class="empty">No orders yet. They will appear here the moment a customer sends one.</p>
     {:else}
@@ -329,27 +390,107 @@
         </div>
       {/if}
 
-      {#if completed.length}
+      {#if visibleCompleted.length}
         <details class="group completed">
-          <summary>Completed <span>{completed.length}</span></summary>
+          <summary>Completed <span>{visibleCompleted.length}</span></summary>
           <div class="order-grid">
-            {#each completed as order (order.id)}
+            {#each visibleCompleted as order (order.id)}
               {@render orderCard(order)}
             {/each}
           </div>
         </details>
       {/if}
 
-      {#if closed.length}
+      {#if visibleClosed.length}
         <details class="group closed">
-          <summary>Rejected &amp; cancelled <span>{closed.length}</span></summary>
+          <summary>Rejected &amp; cancelled <span>{visibleClosed.length}</span></summary>
           <div class="order-grid">
-            {#each closed as order (order.id)}
+            {#each visibleClosed as order (order.id)}
               {@render orderCard(order)}
             {/each}
           </div>
         </details>
       {/if}
+    {/if}
+
+    {#if data.all || hiddenOlder > 0}
+      <a class="show-older" href={query({ all: !data.all })}>
+        {data.all
+          ? 'Hide orders older than 24h'
+          : `Show ${hiddenOlder} older order${hiddenOlder === 1 ? '' : 's'}`}
+      </a>
+    {/if}
+  </section>
+
+  <section class="archive" aria-labelledby="archive-title">
+    <div class="section-head">
+      <h2 id="archive-title">Archive</h2>
+      <span class="hint">Monthly history</span>
+    </div>
+
+    {#if data.months.length === 0}
+      <p class="empty small">No past months yet.</p>
+    {:else}
+      <nav class="months" aria-label="Order months">
+        {#each data.months as entry (entry.month)}
+          <a
+            class="month"
+            class:active={entry.month === data.month}
+            href={query({ month: entry.month })}
+            aria-current={entry.month === data.month ? 'page' : undefined}
+          >
+            <span>{monthLabel(entry.month)}</span>
+            <span class="count">{entry.orders}</span>
+          </a>
+        {/each}
+      </nav>
+    {/if}
+
+    {#if data.month && data.graph && data.monthStats}
+      <div class="month-view">
+        <div class="month-head">
+          <h3>{monthLabel(data.month)}</h3>
+          <div class="month-stats">
+            <span><strong>{data.monthStats.orders}</strong> orders</span>
+            <span><strong>{data.monthStats.revenue}</strong> EGP</span>
+            <span><strong>{data.monthStats.cancelled}</strong> cancelled</span>
+          </div>
+        </div>
+
+        <div class="chart-wrap">
+          <div class="legend">
+            <span class="k orders"></span> Orders
+            <span class="k revenue"></span> Revenue
+          </div>
+          <div class="chart" role="img" aria-label={`Orders and revenue per day in ${monthLabel(data.month)}`}>
+            {#each data.graph as day (day.day)}
+              <div class="day" title={`${day.day} ${monthLabel(data.month)}: ${day.orders} orders, ${day.revenue} EGP`}>
+                <div class="bars">
+                  <span class="bar orders" style={`height: ${day.orders ? Math.max(day.orderHeight, 4) : 0}%`}></span>
+                  <span class="bar revenue" style={`height: ${day.revenue ? Math.max(day.revenueHeight, 4) : 0}%`}></span>
+                </div>
+                <span class="day-num">{day.day}</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+
+        {#if data.monthOrders.length}
+          <ul class="month-orders">
+            {#each data.monthOrders as order (order.id)}
+              <li>
+                <span class="m-id">{order.id}</span>
+                <span class="m-table">T{order.tableId}</span>
+                <span class="m-status {order.status}">{data.labels[order.status as OrderStatus]}</span>
+                <span class="m-time">{time(order.placedAt)}</span>
+                <strong>{order.total} EGP</strong>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="empty small">No orders in this month.</p>
+        {/if}
+      </div>
     {/if}
   </section>
 
@@ -376,7 +517,7 @@
               {/if}
             </div>
 
-            <form method="POST" action="?/updateProduct" class="edit" enctype="multipart/form-data">
+            <form method="POST" action="?/updateProduct" class="edit" enctype="multipart/form-data" use:enhance>
               <input type="hidden" name="productId" value={product.id} />
               <label class="name">
                 <span class="visually-hidden">Name</span>
@@ -399,13 +540,13 @@
             </form>
 
             <div class="row-actions">
-              <form method="POST" action="?/toggleProduct">
+              <form method="POST" action="?/toggleProduct" use:enhance={submitAvailability(product)}>
                 <input type="hidden" name="productId" value={product.id} />
-                <button class="availability" class:off={!product.available}>
-                  {product.available ? 'Available' : 'Sold out'}
+                <button class="availability" class:off={!isAvailable(product)}>
+                  {isAvailable(product) ? 'Available' : 'Sold out'}
                 </button>
               </form>
-              <form method="POST" action="?/deleteProduct">
+              <form method="POST" action="?/deleteProduct" use:enhance>
                 <input type="hidden" name="productId" value={product.id} />
                 <button class="danger" onclick={confirmDelete}>Delete</button>
               </form>
@@ -417,7 +558,7 @@
 
     <details class="category add">
       <summary><span>Add a product</span><span class="count">+</span></summary>
-      <form method="POST" action="?/createProduct" class="add-form" enctype="multipart/form-data">
+      <form method="POST" action="?/createProduct" class="add-form" enctype="multipart/form-data" use:enhance>
         <label><span>Name</span><input name="name" maxlength="80" required /></label>
         <label>
           <span>Category</span>
@@ -536,6 +677,49 @@
   .minor:hover { background: var(--surface); }
   .minor.rejected, .minor.cancelled { color: var(--cta); border-color: var(--cta); }
 
+  .lifetime { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); font-size: var(--text-sm); }
+  .lifetime label { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .lifetime input { width: 76px; min-height: 38px; padding: 0 var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xs); font-size: var(--text-sm); }
+  .note { margin-bottom: var(--space-3); font-size: var(--text-sm); color: var(--cta); }
+  .show-older { display: inline-block; margin-top: var(--space-3); font-size: var(--text-sm); font-weight: 700; }
+
+  .months { display: flex; gap: var(--space-2); overflow-x: auto; padding-bottom: var(--space-1); }
+  .month { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: 999px; text-decoration: none; white-space: nowrap; font-size: var(--text-sm); }
+  .month:hover { background: var(--surface); }
+  .month.active { background: var(--ink); color: var(--ink-inverse); border-color: var(--ink); }
+  .month .count { font-size: var(--text-xs); opacity: 0.7; }
+  .month.active .count { opacity: 0.85; }
+
+  .month-view { display: grid; gap: var(--space-4); margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-reg); background: color-mix(in srgb, var(--surface) 30%, transparent); }
+  .month-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); flex-wrap: wrap; }
+  .month-head h3 { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400; }
+  .month-stats { display: flex; gap: var(--space-4); flex-wrap: wrap; font-size: var(--text-sm); }
+  .month-stats strong { font-variant-numeric: tabular-nums; }
+
+  .chart-wrap { display: grid; gap: var(--space-2); }
+  .legend { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); opacity: 0.8; }
+  .legend .k { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .legend .k.orders { background: var(--ink); }
+  .legend .k.revenue { margin-left: var(--space-3); background: var(--cta); }
+
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 150px; padding-top: var(--space-2); border-bottom: 1px solid var(--border-strong); overflow-x: auto; }
+  .day { display: flex; flex: 1 0 9px; min-width: 8px; height: 100%; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; }
+  .bars { display: flex; flex: 1; align-items: flex-end; gap: 1px; width: 100%; }
+  .bar { display: block; width: 50%; border-radius: 2px 2px 0 0; }
+  .bar.orders { background: var(--ink); }
+  .bar.revenue { background: var(--cta); opacity: 0.75; }
+  .day-num { flex: none; font-size: 9px; line-height: 1; opacity: 0.55; }
+
+  .month-orders { display: grid; max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--bg); }
+  .month-orders li { display: grid; grid-template-columns: auto auto auto 1fr auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); font-size: var(--text-xs); }
+  .month-orders li:last-child { border-bottom: 0; }
+  .m-id { font-weight: 700; letter-spacing: 0.02em; }
+  .m-table { opacity: 0.75; }
+  .m-status { justify-self: start; padding: 1px 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
+  .m-status.cancelled, .m-status.rejected { background: var(--cta); color: var(--ink-inverse); border-color: var(--cta); }
+  .m-time { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0.65; }
+  .month-orders strong { font-variant-numeric: tabular-nums; }
+
   .category { border: 1px solid var(--border); border-radius: var(--radius-reg); overflow: hidden; background: color-mix(in srgb, var(--surface) 35%, transparent); }
   .category + .category { margin-top: var(--space-3); }
   .category summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); cursor: pointer; font-weight: 700; }
@@ -594,6 +778,8 @@
 
   @media (max-width: 560px) {
     .stats { grid-template-columns: 1fr 1fr; }
+    .month-orders li { grid-template-columns: auto 1fr auto; }
+    .m-time { grid-column: 1 / -1; }
     .add-form { grid-template-columns: 1fr; }
     .status-form { width: 100%; }
     .primary-action { flex: 1; }
