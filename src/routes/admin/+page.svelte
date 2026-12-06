@@ -229,6 +229,11 @@
     if (fresh.length > 0) playAlert();
   });
 
+  const stampSlots = $derived(Array.from({ length: data.rewardStamps }, (_, index) => index));
+  const regularShare = $derived(
+    Math.round((data.loyalty.regularRevenue / Math.max(1, data.loyalty.totalRevenue)) * 100)
+  );
+
   let copied = $state('');
 
   async function copy(text: string, id: string): Promise<void> {
@@ -818,6 +823,52 @@
     </details>
   </section>
 
+  <section class="loyalty" aria-labelledby="loyalty-title">
+    <div class="section-head">
+      <h2 id="loyalty-title">Stamp card</h2>
+      <span class="hint">{data.rewardStamps} stamps = a free drink</span>
+    </div>
+
+    <div class="loyalty-summary">
+      <div><span>Customers</span><strong>{data.loyalty.customers}</strong></div>
+      <div><span>Regulars</span><strong>{data.loyalty.repeatCustomers}</strong></div>
+      <div>
+        <span>Revenue from regulars</span>
+        <strong>{data.loyalty.regularRevenue}</strong>
+        <small>{regularShare}% of tracked revenue · {data.loyalty.totalRevenue} EGP</small>
+      </div>
+    </div>
+
+    {#if data.loyaltyCustomers.length}
+      <ul class="loyalty-list">
+        {#each data.loyaltyCustomers as card (card.phone)}
+          <li>
+            <div class="l-main">
+              <strong>{card.phone}</strong>
+              <span>
+                {card.available} stamps
+                {#if card.rewardsReady > 0}· {card.rewardsReady} free drink ready{/if}
+              </span>
+              <div class="stamps" aria-hidden="true">
+                {#each stampSlots as slot (slot)}
+                  <span class="stamp" class:on={card.rewardsReady > 0 || slot < card.progress}></span>
+                {/each}
+              </div>
+            </div>
+            {#if card.rewardsReady > 0}
+              <form method="POST" action="?/redeemStamp" use:enhance>
+                <input type="hidden" name="phone" value={card.phone} />
+                <button class="save">Redeem drink</button>
+              </form>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="empty small">No stamp cards yet. Customers add their phone at checkout.</p>
+    {/if}
+  </section>
+
   <section class="account" aria-labelledby="account-title">
     <div class="section-head">
       <h2 id="account-title">Account</h2>
@@ -1019,6 +1070,21 @@
   .m-time { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0.65; }
   .month-orders strong { font-variant-numeric: tabular-nums; }
 
+  .loyalty-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin-bottom: var(--space-3); }
+  .loyalty-summary div { display: grid; gap: 2px; padding: var(--space-3) var(--space-4); background: color-mix(in srgb, var(--surface) 62%, transparent); border: 1px solid var(--border); border-radius: var(--radius-reg); }
+  .loyalty-summary span { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; }
+  .loyalty-summary strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400; line-height: 1; }
+  .loyalty-summary small { font-size: var(--text-xs); opacity: 0.7; }
+  .loyalty-list { display: grid; border: 1px solid var(--border); border-radius: var(--radius-reg); overflow: hidden; background: color-mix(in srgb, var(--surface) 35%, transparent); }
+  .loyalty-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+  .loyalty-list li:first-child { border-top: 0; }
+  .l-main { display: grid; gap: 2px; min-width: 0; }
+  .l-main strong { font-size: var(--text-sm); letter-spacing: 0.02em; }
+  .l-main > span { font-size: var(--text-xs); opacity: 0.75; }
+  .stamps { display: flex; gap: 4px; margin-top: 2px; }
+  .stamp { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border-strong); background: transparent; }
+  .stamp.on { background: var(--cta); border-color: var(--cta); }
+
   .table-list { display: grid; }
   .table-list li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); min-width: 0; }
   .t-name { flex: none; width: 64px; font-size: var(--text-sm); font-weight: 700; }
@@ -1086,6 +1152,7 @@
     .danger { width: auto; padding-inline: var(--space-2); }
     .password-form { grid-template-columns: 1fr; }
     .t-name { width: auto; }
+    .loyalty-summary { grid-template-columns: 1fr; }
   }
 
   @media (max-width: 560px) {

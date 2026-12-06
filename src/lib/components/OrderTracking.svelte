@@ -209,6 +209,17 @@
         <strong>{order.total} EGP</strong>
       </div>
 
+      {#if order.loyalty}
+        <p class="loyalty-line">
+          <Icon name="star" size={16} />
+          {#if order.loyalty.rewardsReady > 0}
+            A free drink is ready on your stamp card.
+          {:else}
+            Stamp card: {order.loyalty.available} stamps · {order.loyalty.needed} more for a free drink.
+          {/if}
+        </p>
+      {/if}
+
       {#if order.status === 'pending'}
         <div class="cancel-box">
           <button
@@ -303,6 +314,9 @@
 
   .receipt { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border-radius: var(--radius-reg); font-size: var(--text-sm); }
   .receipt strong { font-variant-numeric: tabular-nums; }
+
+  .loyalty-line { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: 999px; background: var(--surface); font-size: var(--text-xs); font-weight: 700; }
+  .loyalty-line :global(svg) { color: var(--cta); }
 
   .cancel-box { display: grid; gap: var(--space-2); justify-items: start; }
   .cancel-order { min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--cta); border-radius: 999px; background: transparent; color: var(--cta); font-weight: 700; }

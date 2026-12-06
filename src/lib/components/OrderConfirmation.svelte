@@ -32,6 +32,17 @@
         <div class="receipt-total"><span>Total</span><strong>{order.total} EGP</strong></div>
       </div>
 
+      {#if order.loyalty}
+        <p class="loyalty-line">
+          <Icon name="star" size={16} />
+          {#if order.loyalty.rewardsReady > 0}
+            A free drink is ready on your stamp card.
+          {:else}
+            Stamp card: {order.loyalty.available} stamps · {order.loyalty.needed} more for a free drink.
+          {/if}
+        </p>
+      {/if}
+
       <p class="status-note"><Icon name="clock" size={18} /> Status: <strong>Pending</strong> — the café will accept it shortly.</p>
       <p class="cash">Pay {order.total} EGP in cash at the counter when your order is ready.</p>
 
@@ -63,6 +74,8 @@
   .status-note { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
   .status-note :global(svg) { color: var(--cta); }
   .cash { font-size: var(--text-sm); color: color-mix(in srgb, var(--ink) 88%, transparent); }
+  .loyalty-line { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: 999px; background: var(--surface); font-size: var(--text-xs); font-weight: 700; }
+  .loyalty-line :global(svg) { color: var(--cta); }
   .alerts {
     display: inline-flex;
     align-items: center;

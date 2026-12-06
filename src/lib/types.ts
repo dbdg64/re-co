@@ -97,8 +97,11 @@ export interface OrderRequestLine {
 }
 
 export interface OrderRequest {
+  /** The opaque table QR token. */
   tableId: string;
   lines: OrderRequestLine[];
+  /** Optional stamp-card phone number. */
+  customerPhone?: string;
 }
 
 export interface OrderSnapshot {
@@ -109,4 +112,11 @@ export interface OrderSnapshot {
   lines: CartLine[];
   total: number;
   note?: string;
+  /** Present when the order belongs to a stamp card. */
+  loyalty?: {
+    available: number;
+    progress: number;
+    needed: number;
+    rewardsReady: number;
+  };
 }

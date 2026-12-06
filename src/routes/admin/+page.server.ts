@@ -13,6 +13,7 @@ import {
 import { db, ready } from '#lib/server/db';
 import { endSession, startSession } from '#lib/server/auth';
 import { hashPassword, verifyPassword } from '#lib/server/password';
+import { listLoyaltyCustomers, loyaltySummary, LoyaltyError, normalizePhone, redeemReward, REWARD_STAMPS } from '#lib/server/loyalty';
 import { deleteProductImage, ImageError, saveProductImage } from '#lib/server/images';
 import { buildMonthAnalytics } from '#lib/server/analytics';
 import { shiftMonth } from '#lib/server/time';
@@ -22,12 +23,14 @@ export async function load({ url }) {
   const lifetime = await getPendingLifetime();
   const expired = await cancelStalePending(lifetime);
 
-  const [orders, menu, open, months, tables] = await Promise.all([
+  const [orders, menu, open, months, tables, loyalty, loyaltyCustomers] = await Promise.all([
     listOrders(100),
     getMenu(),
     isOrdersOpen(),
     listOrderMonths(),
-    listTables()
+    listTables(),
+    loyaltySummary(),
+    listLoyaltyCustomers(25)
   ]);
 
   const active = orders.filter((order) => !['completed', 'rejected', 'cancelled'].includes(order.status));
@@ -51,6 +54,9 @@ export async function load({ url }) {
     labels: STATUS_LABELS,
     lifetime,
     expired,
+    loyalty,
+    loyaltyCustomers,
+    rewardStamps: REWARD_STAMPS,
     all: url.searchParams.get('all') === '1',
     recentCutoff: new Date(since).toISOString(),
     months,
@@ -223,6 +229,19 @@ export const actions = {
     await database.execute({ sql: 'DELETE FROM products WHERE id = ?', args: [id] });
     await deleteProductImage(product.rows[0]?.image as string | null);
     return { message: 'Product removed.' };
+  },
+
+  redeemStamp: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const phone = normalizePhone((await request.formData()).get('phone'));
+    if (!phone) return fail(400, { error: 'Missing customer phone.' });
+    try {
+      const card = await redeemReward(phone);
+      return { message: `Free drink redeemed for ${phone}. ${card.progress}/${REWARD_STAMPS} stamps towards the next one.` };
+    } catch (cause) {
+      if (cause instanceof LoyaltyError) return fail(400, { error: cause.message });
+      throw cause;
+    }
   },
 
   changePassword: async ({ request, locals, cookies }) => {

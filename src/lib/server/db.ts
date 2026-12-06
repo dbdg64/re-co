@@ -230,8 +230,15 @@ const SCHEMA = [
     status TEXT NOT NULL DEFAULT 'pending',
     total INTEGER NOT NULL,
     note TEXT,
+    customer_phone TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS loyalty_redemptions (
+    id BIGSERIAL PRIMARY KEY,
+    phone TEXT NOT NULL,
+    stamps INTEGER NOT NULL,
+    created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS order_lines (
     id TEXT PRIMARY KEY,
@@ -292,6 +299,7 @@ const SCHEMA = [
     expires_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS orders_created_idx ON orders (created_at)`,
+  `CREATE INDEX IF NOT EXISTS orders_phone_idx ON orders (customer_phone)`,
   `CREATE INDEX IF NOT EXISTS order_lines_order_idx ON order_lines (order_id)`,
   `CREATE INDEX IF NOT EXISTS outbox_status_idx ON notification_outbox (status)`
 ];
@@ -308,8 +316,9 @@ async function migrateAndSeed(): Promise<void> {
   await seedAdmin();
 }
 
-/** Gives every table an unguessable QR token, including tables from older databases. */
+/** Adds columns introduced after the first deployment. */
 async function migrateTables(): Promise<void> {
+  await database.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone TEXT');
   await database.execute('ALTER TABLE tables ADD COLUMN IF NOT EXISTS token TEXT');
   await database.execute(
     `UPDATE tables

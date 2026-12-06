@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { cart } from '../state/cart.svelte';
@@ -24,13 +25,32 @@
 
   let submitting = $state(false);
   let error = $state('');
+  let phone = $state('');
+  const PHONE_KEY = 'reco-phone';
+
+  onMount(() => {
+    try {
+      phone = localStorage.getItem(PHONE_KEY) ?? '';
+    } catch {
+      phone = '';
+    }
+  });
 
   async function send() {
     if (!tableToken || submitting) return;
     submitting = true;
     error = '';
     try {
-      const order = await submitOrder({ tableId: tableToken, lines: cart.toRequest() });
+      const order = await submitOrder({
+        tableId: tableToken,
+        lines: cart.toRequest(),
+        customerPhone: phone.trim() || undefined
+      });
+      try {
+        if (phone.trim()) localStorage.setItem(PHONE_KEY, phone.trim());
+      } catch {
+        // Remembering the number is a convenience only.
+      }
       cart.clear();
       orderContext.remember(order.id, order.tableId);
       onSubmitted(order);
@@ -51,6 +71,20 @@
         <span>The kitchen will bring your order here.</span>
       </div>
     </div>
+
+    <label class="phone-field">
+      <span>Stamp card phone <em>optional</em></span>
+      <input
+        name="phone"
+        type="tel"
+        inputmode="tel"
+        autocomplete="tel"
+        bind:value={phone}
+        placeholder="01xxxxxxxxx"
+        maxlength="18"
+      />
+      <small>Earn a stamp with every order · 8 stamps = a free drink</small>
+    </label>
 
     <dl class="summary">
       <div><dt>Items</dt><dd>{cart.count}</dd></div>
@@ -94,6 +128,18 @@
   .table-card div { display: grid; }
   .table-card strong { font-size: var(--text-base); }
   .table-card span { font-size: var(--text-sm); opacity: 0.88; }
+
+  .phone-field { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: 700; }
+  .phone-field em { font-style: normal; font-weight: 400; opacity: 0.7; }
+  .phone-field input {
+    min-height: 48px;
+    padding: 0 var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-s);
+    font-weight: 400;
+  }
+  .phone-field small { font-size: var(--text-xs); font-weight: 400; opacity: 0.75; }
 
   .summary { display: grid; gap: var(--space-2); margin: 0; }
   .summary div { display: flex; justify-content: space-between; gap: var(--space-4); padding-block: var(--space-2); border-bottom: 1px solid var(--border); }

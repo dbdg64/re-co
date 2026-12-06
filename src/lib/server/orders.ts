@@ -10,6 +10,7 @@ import type {
 import { db, ready } from './db';
 import { getTableByToken, isOrdersOpen } from './catalog';
 import { cairoMonthRange } from './time';
+import { getLoyalty, normalizePhone } from './loyalty';
 import { formatOrderMessage, telegramConfigured } from './telegram';
 
 export class OrderError extends Error {
@@ -78,6 +79,7 @@ interface OrderRow {
   status: OrderStatus;
   total: number;
   note: string | null;
+  customer_phone: string | null;
   created_at: string;
 }
 
@@ -111,7 +113,11 @@ function cleanNote(note: unknown): string | undefined {
 }
 
 /** Creates an order from identifiers only. Every price is recalculated here. */
-export async function createOrder(input: { tableId?: unknown; lines?: unknown }): Promise<OrderSnapshot> {
+export async function createOrder(input: {
+  tableId?: unknown;
+  lines?: unknown;
+  customerPhone?: unknown;
+}): Promise<OrderSnapshot> {
   await ready();
 
   const tableToken = typeof input.tableId === 'string' ? input.tableId.trim() : '';
@@ -131,6 +137,11 @@ export async function createOrder(input: { tableId?: unknown; lines?: unknown })
       409,
       'There is already an order waiting at this table. Follow its status or cancel it before ordering again.'
     );
+  }
+  const rawPhone = typeof input.customerPhone === 'string' ? input.customerPhone.trim() : '';
+  const customerPhone = rawPhone ? normalizePhone(rawPhone) : null;
+  if (rawPhone && !customerPhone) {
+    throw new OrderError(400, 'That phone number does not look right.');
   }
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
     throw new OrderError(400, 'Your cart is empty. Add something from the menu first.');
@@ -255,9 +266,9 @@ export async function createOrder(input: { tableId?: unknown; lines?: unknown })
   const transaction = await database.transaction('write');
   try {
     await transaction.execute({
-      sql: `INSERT INTO orders (id, table_id, status, total, note, created_at, updated_at)
-        VALUES (?, ?, 'pending', ?, NULL, ?, ?)`,
-      args: [orderId, table.id, total, now, now]
+      sql: `INSERT INTO orders (id, table_id, status, total, note, customer_phone, created_at, updated_at)
+        VALUES (?, ?, 'pending', ?, NULL, ?, ?, ?)`,
+      args: [orderId, table.id, total, customerPhone, now, now]
     });
     for (const line of lines) {
       await transaction.execute({
@@ -295,6 +306,16 @@ export async function createOrder(input: { tableId?: unknown; lines?: unknown })
   } catch (cause) {
     await transaction.rollback();
     throw cause;
+  }
+
+  if (customerPhone) {
+    const loyalty = await getLoyalty(customerPhone);
+    snapshot.loyalty = {
+      available: loyalty.available,
+      progress: loyalty.progress,
+      needed: loyalty.needed,
+      rewardsReady: loyalty.rewardsReady
+    };
   }
 
   return snapshot;
@@ -369,19 +390,28 @@ export async function getOrder(id: string): Promise<OrderSnapshot | null> {
   if (!ORDER_ID_PATTERN.test(id)) return null;
   await ready();
   const result = await db().execute({
-    sql: 'SELECT id, table_id, status, total, note, created_at FROM orders WHERE id = ?',
+    sql: 'SELECT id, table_id, status, total, note, customer_phone, created_at FROM orders WHERE id = ?',
     args: [id]
   });
   const order = result.rows[0] as unknown as OrderRow | undefined;
   if (!order) return null;
   const [snapshot] = await snapshotsFor([order]);
+  if (snapshot && order.customer_phone) {
+    const loyalty = await getLoyalty(order.customer_phone);
+    snapshot.loyalty = {
+      available: loyalty.available,
+      progress: loyalty.progress,
+      needed: loyalty.needed,
+      rewardsReady: loyalty.rewardsReady
+    };
+  }
   return snapshot;
 }
 
 export async function listOrders(limit = 100): Promise<OrderSnapshot[]> {
   await ready();
   const result = await db().execute({
-    sql: `SELECT id, table_id, status, total, note, created_at FROM orders
+    sql: `SELECT id, table_id, status, total, note, customer_phone, created_at FROM orders
       ORDER BY created_at DESC LIMIT ?`,
     args: [Math.min(Math.max(limit, 1), 200)]
   });
@@ -422,7 +452,7 @@ export async function listOrdersForMonth(month: string): Promise<OrderSnapshot[]
   await ready();
   const { start, end } = cairoMonthRange(month);
   const result = await db().execute({
-    sql: `SELECT id, table_id, status, total, note, created_at FROM orders
+    sql: `SELECT id, table_id, status, total, note, customer_phone, created_at FROM orders
       WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 500`,
     args: [start, end]
   });
