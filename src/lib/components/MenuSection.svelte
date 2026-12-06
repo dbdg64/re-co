@@ -223,7 +223,6 @@
     font-size: var(--text-base);
     box-shadow: 0 10px 24px -18px rgb(89 51 29 / 42%);
     backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
   }
   .search input::placeholder { color: var(--ink); opacity: 0.68; }
   .search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }

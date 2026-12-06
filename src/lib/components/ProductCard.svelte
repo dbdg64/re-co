@@ -175,7 +175,6 @@
       rgb(217 194 173 / 96%) 100%
     );
     backdrop-filter: blur(16px) saturate(115%);
-    -webkit-backdrop-filter: blur(16px) saturate(115%);
     mask-image: linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 70%) 24%, black 58%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 70%) 24%, black 58%);
   }

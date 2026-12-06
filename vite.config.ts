@@ -14,5 +14,10 @@ export default defineConfig({
   server: {
     host: true,
     watch: { ignored: ['**/local-pg/**'] }
+  },
+  css: {
+    lightningcss: {
+      targets: { chrome: 120 << 16, edge: 120 << 16, firefox: 120 << 16, safari: 17 << 16 }
+    }
   }
 });

@@ -77,7 +77,6 @@
     background: rgb(89 51 29 / 90%);
     box-shadow: var(--shadow-lift);
     backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
     color: var(--ink-inverse);
   }
   .toast.important { border-color: var(--secondary); }

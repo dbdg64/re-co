@@ -139,7 +139,6 @@
     background: rgb(217 194 173 / 55%);
     color: var(--ink);
     backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
     transition:
       flex-basis var(--duration) var(--ease-out),
       width var(--duration) var(--ease-out),
@@ -168,7 +167,6 @@
     border-radius: 999px;
     box-shadow: 0 10px 24px -16px rgb(89 51 29 / 40%);
     backdrop-filter: blur(14px) saturate(120%);
-    -webkit-backdrop-filter: blur(14px) saturate(120%);
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-padding-inline: var(--space-2);

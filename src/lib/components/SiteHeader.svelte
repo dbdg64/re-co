@@ -84,7 +84,6 @@
       0 14px 34px -18px rgb(89 51 29 / 58%),
       inset 0 1px 0 rgb(255 255 255 / 12%);
     backdrop-filter: blur(18px) saturate(135%);
-    -webkit-backdrop-filter: blur(18px) saturate(135%);
   }
 
   /* Opaque fallback for browsers without backdrop-filter. */
@@ -178,7 +177,6 @@
     line-height: 44px;
     font-weight: 700;
     backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
     transition:
       background var(--duration) var(--ease-out),
       border-color var(--duration) var(--ease-out),
