@@ -9,6 +9,7 @@ import type {
 } from '#lib/types';
 import { db, ready } from './db';
 import { getTable, isOrdersOpen } from './catalog';
+import { cairoMonthRange } from './time';
 import { formatOrderMessage, telegramConfigured } from './telegram';
 
 export class OrderError extends Error {
@@ -409,10 +410,11 @@ export async function listOrderMonths(): Promise<OrderMonth[]> {
 
 export async function listOrdersForMonth(month: string): Promise<OrderSnapshot[]> {
   await ready();
+  const { start, end } = cairoMonthRange(month);
   const result = await db().execute({
     sql: `SELECT id, table_id, status, total, note, created_at FROM orders
-      WHERE substring(created_at, 1, 7) = ? ORDER BY created_at DESC LIMIT 500`,
-    args: [month]
+      WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 500`,
+    args: [start, end]
   });
   return snapshotsFor(result.rows as unknown as OrderRow[]);
 }

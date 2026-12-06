@@ -57,6 +57,45 @@
     new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
       .format(new Date(`${month}-01T00:00:00Z`));
 
+  const TABS = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'revenue', label: 'Revenue' },
+    { id: 'products', label: 'Products' },
+    { id: 'hours', label: 'Rush hours' },
+    { id: 'tables', label: 'Tables' }
+  ] as const;
+  type TabId = (typeof TABS)[number]['id'];
+
+  let activeTab = $state<TabId>('overview');
+  let lastMonth: string | null = null;
+
+  $effect(() => {
+    if (data.month !== lastMonth) {
+      lastMonth = data.month;
+      activeTab = 'overview';
+    }
+  });
+
+  function handleTabKey(event: KeyboardEvent, index: number): void {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next =
+      event.key === 'Home' ? 0 :
+      event.key === 'End' ? TABS.length - 1 :
+      event.key === 'ArrowRight' ? Math.min(TABS.length - 1, index + 1) :
+      Math.max(0, index - 1);
+    activeTab = TABS[next].id;
+    document.getElementById(`archive-tab-${activeTab}`)?.focus();
+  }
+
+  const linePoints = (values: number[]): string =>
+    values
+      .map((value, index) => `${(((index + 0.5) / values.length) * 100).toFixed(2)},${(100 - value).toFixed(2)}`)
+      .join(' ');
+
+  const deltaLabel = (value: number | null): string =>
+    value === null ? '' : `${value > 0 ? '+' : ''}${value}%`;
+
   function query(params: { month?: string | null; all?: boolean }): string {
     const search = new URLSearchParams();
     const month = params.month === undefined ? data.month : params.month;
@@ -446,33 +485,186 @@
       </nav>
     {/if}
 
-    {#if data.month && data.graph && data.monthStats}
+    {#if data.analytics}
+      {@const a = data.analytics}
       <div class="month-view">
         <div class="month-head">
-          <h3>{monthLabel(data.month)}</h3>
+          <h3>{monthLabel(a.month)}</h3>
           <div class="month-stats">
-            <span><strong>{data.monthStats.orders}</strong> orders</span>
-            <span><strong>{data.monthStats.revenue}</strong> EGP</span>
-            <span><strong>{data.monthStats.cancelled}</strong> cancelled</span>
+            <span><strong>{a.orders}</strong> orders</span>
+            <span><strong>{a.revenue}</strong> EGP</span>
+            <span><strong>{a.average}</strong> avg</span>
+            <span><strong>{a.cancelled}</strong> cancelled</span>
           </div>
         </div>
 
-        <div class="chart-wrap">
-          <div class="legend">
-            <span class="k orders"></span> Orders
-            <span class="k revenue"></span> Revenue
-          </div>
-          <div class="chart" role="img" aria-label={`Orders and revenue per day in ${monthLabel(data.month)}`}>
-            {#each data.graph as day (day.day)}
-              <div class="day" title={`${day.day} ${monthLabel(data.month)}: ${day.orders} orders, ${day.revenue} EGP`}>
-                <div class="bars">
-                  <span class="bar orders" style={`height: ${day.orders ? Math.max(day.orderHeight, 4) : 0}%`}></span>
-                  <span class="bar revenue" style={`height: ${day.revenue ? Math.max(day.revenueHeight, 4) : 0}%`}></span>
-                </div>
-                <span class="day-num">{day.day}</span>
+        <div class="tabs" role="tablist" aria-label="Archive views">
+          {#each TABS as tab, index (tab.id)}
+            <button
+              type="button"
+              role="tab"
+              id={`archive-tab-${tab.id}`}
+              aria-selected={activeTab === tab.id}
+              aria-controls={`archive-panel-${tab.id}`}
+              tabindex={activeTab === tab.id ? 0 : -1}
+              class:active={activeTab === tab.id}
+              onclick={() => (activeTab = tab.id)}
+              onkeydown={(event) => handleTabKey(event, index)}
+            >
+              {tab.label}
+            </button>
+          {/each}
+        </div>
+
+        <div
+          class="tab-panel"
+          role="tabpanel"
+          id={`archive-panel-${activeTab}`}
+          aria-labelledby={`archive-tab-${activeTab}`}
+        >
+          {#if activeTab === 'overview'}
+            <div class="kpis">
+              <div>
+                <span>Orders</span>
+                <strong>{a.orders}</strong>
+                {#if a.orderDelta !== null}<small>{deltaLabel(a.orderDelta)} vs prev.</small>{/if}
               </div>
-            {/each}
-          </div>
+              <div>
+                <span>Revenue</span>
+                <strong>{a.revenue}</strong>
+                {#if a.revenueDelta !== null}<small>{deltaLabel(a.revenueDelta)} vs prev.</small>{/if}
+              </div>
+              <div><span>Average order</span><strong>{a.average}</strong><small>EGP</small></div>
+              <div><span>Items sold</span><strong>{a.itemsSold}</strong><small>across {a.productCount} products</small></div>
+            </div>
+
+            <div class="chart-wrap">
+              <div class="legend">
+                <span class="k orders"></span> Orders
+                <span class="k line"></span> Revenue
+              </div>
+              <div class="plot">
+                <svg class="line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <polyline points={linePoints(a.days.map((day) => day.revenueHeight))} />
+                </svg>
+                <div class="days">
+                  {#each a.days as day (day.day)}
+                    <div class="day" title={`${day.day} ${monthLabel(a.month)}: ${day.orders} orders · ${day.revenue} EGP`}>
+                      <div class="bars"><span class="bar orders" style={`height: ${day.orderHeight}%`}></span></div>
+                      <span class="day-num">{day.day}</span>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            </div>
+
+            <p class="callout">
+              Busiest day: <strong>{a.bestDay ? `${a.bestDay.day} ${monthLabel(a.month)}` : '—'}</strong>
+              · Peak hour: <strong>{a.peakHour ? `${String(a.peakHour.hour).padStart(2, '0')}:00` : '—'}</strong>
+              · Active days: <strong>{a.activeDays}</strong>
+            </p>
+          {:else if activeTab === 'revenue'}
+            <div class="kpis">
+              <div><span>Revenue</span><strong>{a.revenue}</strong>{#if a.revenueDelta !== null}<small>{deltaLabel(a.revenueDelta)} vs prev.</small>{/if}</div>
+              <div><span>Paid orders</span><strong>{a.paidOrders}</strong></div>
+              <div><span>Average</span><strong>{a.average}</strong><small>EGP</small></div>
+              <div><span>Best day</span><strong>{a.bestDay?.revenue ?? 0}</strong><small>{a.bestDay ? `${a.bestDay.day} ${monthLabel(a.month)}` : ''}</small></div>
+            </div>
+
+            <div class="chart-wrap">
+              <div class="legend">
+                <span class="k revenue"></span> Daily revenue
+                <span class="k line"></span> Cumulative
+              </div>
+              <div class="plot">
+                <svg class="line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <polyline points={linePoints(a.days.map((day) => day.cumulativeHeight))} />
+                </svg>
+                <div class="days">
+                  {#each a.days as day (day.day)}
+                    <div class="day" title={`${day.day} ${monthLabel(a.month)}: ${day.revenue} EGP`}>
+                      <div class="bars"><span class="bar revenue" style={`height: ${day.revenueHeight}%`}></span></div>
+                      <span class="day-num">{day.day}</span>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            </div>
+          {:else if activeTab === 'products'}
+            {#if a.products.length}
+              <ul class="rank">
+                {#each a.products as product, index (product.id)}
+                  <li>
+                    <span class="rank-num">{index + 1}</span>
+                    <div class="rank-main">
+                      <div class="rank-row">
+                        <span>{product.name}</span>
+                        <strong>{product.quantity} sold · {product.revenue} EGP</strong>
+                      </div>
+                      <div class="track"><span style={`width: ${product.width}%`}></span></div>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="empty small">No items sold this month.</p>
+            {/if}
+          {:else if activeTab === 'hours'}
+            <div class="chart-wrap">
+              <div class="legend">Orders by hour · Cairo time</div>
+              <div class="plot">
+                <div class="days">
+                  {#each a.hours as hour (hour.hour)}
+                    <div class="day" title={`${String(hour.hour).padStart(2, '0')}:00 · ${hour.orders} orders`}>
+                      <div class="bars">
+                        <span class="bar hour" class:peak={a.peakHour?.hour === hour.hour} style={`height: ${hour.height}%`}></span>
+                      </div>
+                      <span class="day-num">{hour.hour % 3 === 0 ? hour.hour : ''}</span>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            </div>
+
+            <div class="chart-wrap">
+              <div class="legend">Orders by weekday</div>
+              <div class="plot short">
+                <div class="days">
+                  {#each a.weekdays as weekday (weekday.label)}
+                    <div class="day" title={`${weekday.label}: ${weekday.orders} orders`}>
+                      <div class="bars"><span class="bar orders" style={`height: ${weekday.height}%`}></span></div>
+                      <span class="day-num">{weekday.label}</span>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            </div>
+          {:else if activeTab === 'tables'}
+            {#if a.tables.length}
+              <ul class="rank">
+                {#each a.tables as table (table.id)}
+                  <li>
+                    <span class="rank-num">T{table.id}</span>
+                    <div class="rank-main">
+                      <div class="rank-row">
+                        <span>{table.orders} orders</span>
+                        <strong>{table.revenue} EGP</strong>
+                      </div>
+                      <div class="track"><span style={`width: ${table.width}%`}></span></div>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="empty small">No table activity this month.</p>
+            {/if}
+          {/if}
+        </div>
+
+        <div class="statuses">
+          {#each a.statuses as entry (entry.status)}
+            <span class="status-chip {entry.status}">{entry.label} <strong>{entry.count}</strong></span>
+          {/each}
         </div>
 
         {#if data.monthOrders.length}
@@ -696,19 +888,59 @@
   .month-stats { display: flex; gap: var(--space-4); flex-wrap: wrap; font-size: var(--text-sm); }
   .month-stats strong { font-variant-numeric: tabular-nums; }
 
+  .tabs { display: flex; gap: var(--space-1); overflow-x: auto; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
+  .tabs button { flex: 0 0 auto; min-height: 38px; padding: 0 var(--space-3); border: 0; border-radius: 999px; background: transparent; font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
+  .tabs button:hover:not(.active) { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+  .tabs button.active { background: var(--ink); color: var(--ink-inverse); }
+
+  .tab-panel { display: grid; gap: var(--space-4); }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
+  .kpis div { display: grid; gap: 1px; padding: var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-s); }
+  .kpis span { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.65; }
+  .kpis strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .kpis small { font-size: var(--text-xs); opacity: 0.65; }
+
   .chart-wrap { display: grid; gap: var(--space-2); }
   .legend { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); opacity: 0.8; }
-  .legend .k { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .legend .k { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 2px; }
+  .legend .k + .k, .legend .k:not(:first-child) { margin-left: var(--space-3); }
   .legend .k.orders { background: var(--ink); }
-  .legend .k.revenue { margin-left: var(--space-3); background: var(--cta); }
+  .legend .k.revenue { background: var(--secondary); }
+  .legend .k.line { height: 0; border-top: 2px solid var(--cta); border-radius: 0; }
 
-  .chart { display: flex; align-items: flex-end; gap: 2px; height: 150px; padding-top: var(--space-2); border-bottom: 1px solid var(--border-strong); overflow-x: auto; }
-  .day { display: flex; flex: 1 0 9px; min-width: 8px; height: 100%; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; }
+  .plot { position: relative; height: 160px; border-bottom: 1px solid var(--border-strong); }
+  .plot.short { height: 110px; }
+  .days { display: flex; align-items: flex-end; gap: 2px; height: 100%; }
+  .day { display: flex; flex: 1 0 9px; min-width: 8px; height: 100%; flex-direction: column; justify-content: flex-end; gap: 2px; }
   .bars { display: flex; flex: 1; align-items: flex-end; gap: 1px; width: 100%; }
-  .bar { display: block; width: 50%; border-radius: 2px 2px 0 0; }
+  .bar { display: block; width: 100%; border-radius: 2px 2px 0 0; }
   .bar.orders { background: var(--ink); }
-  .bar.revenue { background: var(--cta); opacity: 0.75; }
-  .day-num { flex: none; font-size: 9px; line-height: 1; opacity: 0.55; }
+  .bar.revenue { background: var(--secondary); }
+  .bar.hour { background: var(--ink); opacity: 0.5; }
+  .bar.hour.peak { background: var(--cta); opacity: 1; }
+  .day-num { flex: none; height: 14px; font-size: 9px; line-height: 14px; text-align: center; opacity: 0.55; }
+
+  .line { position: absolute; left: 0; right: 0; top: 0; bottom: 14px; width: 100%; height: calc(100% - 14px); overflow: visible; pointer-events: none; }
+  .line polyline { fill: none; stroke: var(--cta); stroke-width: 2; vector-effect: non-scaling-stroke; }
+
+  .callout { font-size: var(--text-sm); opacity: 0.85; }
+  .callout strong { opacity: 1; }
+
+  .rank { display: grid; gap: var(--space-2); }
+  .rank li { display: flex; align-items: center; gap: var(--space-3); }
+  .rank-num { flex: none; display: grid; place-items: center; min-width: 34px; height: 30px; padding-inline: 6px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: var(--text-xs); font-weight: 700; }
+  .rank-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+  .rank-row { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
+  .rank-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank-row strong { flex: none; font-variant-numeric: tabular-nums; opacity: 0.8; }
+  .track { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); overflow: hidden; }
+  .track span { display: block; height: 100%; border-radius: inherit; background: var(--ink); }
+
+  .statuses { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .status-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: var(--text-xs); }
+  .status-chip.rejected, .status-chip.cancelled { background: var(--cta); color: var(--ink-inverse); border-color: var(--cta); }
+  .status-chip.pending { border-color: var(--cta); }
 
   .month-orders { display: grid; max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--bg); }
   .month-orders li { display: grid; grid-template-columns: auto auto auto 1fr auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); font-size: var(--text-xs); }
@@ -767,6 +999,7 @@
 
   @media (max-width: 900px) {
     .stats { grid-template-columns: repeat(2, 1fr); }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
     .product { grid-template-columns: 48px minmax(0, 1fr); }
     .thumb { width: 48px; height: 48px; }
     .edit { grid-template-columns: minmax(0, 1fr) 90px; }

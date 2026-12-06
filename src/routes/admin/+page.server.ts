@@ -13,44 +13,9 @@ import {
 import { db, ready } from '#lib/server/db';
 import { endSession } from '#lib/server/auth';
 import { deleteProductImage, ImageError, saveProductImage } from '#lib/server/images';
-import type { OrderSnapshot, OrderStatus } from '#lib/types';
-
-interface GraphDay {
-  day: number;
-  orders: number;
-  revenue: number;
-  orderHeight: number;
-  revenueHeight: number;
-}
-
-function buildMonthGraph(month: string, orders: OrderSnapshot[]): GraphDay[] {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const dayCount = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-  const days: GraphDay[] = Array.from({ length: dayCount }, (_, index) => ({
-    day: index + 1,
-    orders: 0,
-    revenue: 0,
-    orderHeight: 0,
-    revenueHeight: 0
-  }));
-
-  for (const order of orders) {
-    const bucket = days[Number(order.placedAt.slice(8, 10)) - 1];
-    if (!bucket) continue;
-    bucket.orders += 1;
-    if (order.status !== 'rejected' && order.status !== 'cancelled') {
-      bucket.revenue += order.total;
-    }
-  }
-
-  const maxOrders = Math.max(1, ...days.map((day) => day.orders));
-  const maxRevenue = Math.max(1, ...days.map((day) => day.revenue));
-  for (const day of days) {
-    day.orderHeight = Math.round((day.orders / maxOrders) * 100);
-    day.revenueHeight = Math.round((day.revenue / maxRevenue) * 100);
-  }
-  return days;
-}
+import { buildMonthAnalytics } from '#lib/server/analytics';
+import { shiftMonth } from '#lib/server/time';
+import type { OrderStatus } from '#lib/types';
 
 export async function load({ url }) {
   const lifetime = await getPendingLifetime();
@@ -73,9 +38,8 @@ export async function load({ url }) {
   const requestedMonth = url.searchParams.get('month');
   const month = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : null;
   const monthOrders = month ? await listOrdersForMonth(month) : [];
-  const monthRevenue = monthOrders
-    .filter((order) => order.status !== 'rejected' && order.status !== 'cancelled')
-    .reduce((sum, order) => sum + order.total, 0);
+  const previousOrders = month ? await listOrdersForMonth(shiftMonth(month, -1)) : [];
+  const analytics = month ? buildMonthAnalytics(month, monthOrders, previousOrders) : null;
 
   return {
     orders,
@@ -90,16 +54,7 @@ export async function load({ url }) {
     months,
     month,
     monthOrders,
-    monthStats: month
-      ? {
-          orders: monthOrders.length,
-          revenue: monthRevenue,
-          cancelled: monthOrders.filter(
-            (order) => order.status === 'rejected' || order.status === 'cancelled'
-          ).length
-        }
-      : null,
-    graph: month ? buildMonthGraph(month, monthOrders) : null,
+    analytics,
     stats: {
       active: active.length,
       pending: orders.filter((order) => order.status === 'pending').length,
