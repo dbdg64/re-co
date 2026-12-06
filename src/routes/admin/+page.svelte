@@ -67,13 +67,33 @@
     return `${Math.floor(hours / 24)} d ago`;
   }
 
-  function isOverdue(order: OrderSnapshot): boolean {
-    return (
-      order.status === 'pending' &&
-      now > 0 &&
-      now - new Date(order.placedAt).getTime() > 10 * 60 * 1000
-    );
+  function waitedSeconds(iso: string): number {
+    return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
   }
+
+  function waitClock(iso: string): string {
+    const total = waitedSeconds(iso);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    const mm = hours ? String(minutes).padStart(2, '0') : String(minutes);
+    return `${hours ? `${hours}:` : ''}${mm}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  /** Pending orders escalate: normal, then warning at 5 min, overdue at 10 min. */
+  function urgency(order: OrderSnapshot): 'normal' | 'warning' | 'overdue' {
+    if (order.status !== 'pending' || now === 0) return 'normal';
+    const minutes = waitedSeconds(order.placedAt) / 60;
+    if (minutes >= 10) return 'overdue';
+    if (minutes >= 5) return 'warning';
+    return 'normal';
+  }
+
+  const oldestPending = $derived(
+    live
+      .filter((order) => order.status === 'pending')
+      .sort((a, b) => a.placedAt.localeCompare(b.placedAt))[0]
+  );
 
   // ---- Sound alert ----
   const SOUND_KEY = 'reco-admin-sound';
@@ -144,7 +164,7 @@
 
     const tick = setInterval(() => {
       now = Date.now();
-    }, 30000);
+    }, 1000);
 
     const poll = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
@@ -154,7 +174,9 @@
     }, 10000);
 
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void invalidateAll();
+      if (document.visibilityState !== 'visible') return;
+      now = Date.now();
+      void invalidateAll();
     };
     document.addEventListener('visibilitychange', onVisible);
 
@@ -175,7 +197,7 @@
 {#snippet orderCard(order: OrderSnapshot)}
   {@const status = order.status as OrderStatus}
   {@const primary = nextStep(status)}
-  <article class="order {status}">
+  <article class="order {status} {urgency(order)}">
     <header>
       <div>
         <strong>{order.id}</strong>
@@ -186,8 +208,13 @@
 
     <p class="time">
       {time(order.placedAt)}
-      {#if age(order.placedAt)}
-        <span class="age" class:overdue={isOverdue(order)}>· {age(order.placedAt)}</span>
+      {#if now && status === 'pending'}
+        <span class="wait {urgency(order)}">
+          <span class="dot" aria-hidden="true"></span>
+          waiting {waitClock(order.placedAt)}
+        </span>
+      {:else if age(order.placedAt)}
+        <span class="age">· {age(order.placedAt)}</span>
       {/if}
     </p>
 
@@ -255,7 +282,11 @@
 
   <section class="stats" aria-label="Today at a glance">
     <div><span>Active orders</span><strong>{data.stats.active}</strong></div>
-    <div><span>Waiting to accept</span><strong>{data.stats.pending}</strong></div>
+    <div>
+      <span>Waiting to accept</span>
+      <strong>{data.stats.pending}</strong>
+      {#if now && oldestPending}<small>oldest {waitClock(oldestPending.placedAt)}</small>{/if}
+    </div>
     <div><span>Ready to collect</span><strong>{data.stats.ready}</strong></div>
     <div><span>Last 24h</span><strong>{data.stats.recent}</strong><small>{data.stats.earned} EGP</small></div>
   </section>
@@ -460,6 +491,8 @@
   .order-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--space-4); }
   .order { display: grid; gap: var(--space-3); padding: var(--space-4); background: color-mix(in srgb, var(--bg) 86%, var(--surface)); border: 1px solid var(--border); border-radius: var(--radius-reg); box-shadow: var(--shadow-soft); }
   .order.pending { border-color: var(--cta); box-shadow: 0 0 0 1px var(--cta), var(--shadow-soft); }
+  .order.pending.warning { border-color: var(--secondary); box-shadow: 0 0 0 1px var(--secondary), var(--shadow-soft); }
+  .order.pending.overdue { border-color: var(--cta); box-shadow: 0 0 0 2px var(--cta), var(--shadow-lift); }
   .order.rejected, .order.cancelled { background: color-mix(in srgb, var(--cta) 10%, var(--bg)); border-color: var(--cta); box-shadow: none; }
   .order.completed { opacity: 0.92; }
   .order header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
@@ -468,7 +501,15 @@
   .order header span:not(.pill) { font-size: var(--text-sm); opacity: 0.8; }
   .time { font-size: var(--text-xs); opacity: 0.65; }
   .age { font-weight: 700; }
-  .age.overdue { color: var(--cta); opacity: 1; }
+  .wait { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .wait .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .wait.warning { color: var(--secondary); }
+  .wait.overdue { color: var(--cta); }
+  .wait.overdue .dot { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.25; transform: scale(0.7); } }
+  @media (prefers-reduced-motion: reduce) {
+    .wait.overdue .dot { animation: none; }
+  }
 
   .pill { padding: 2px 10px; border-radius: 999px; font-size: var(--text-xs); font-weight: 700; background: var(--surface); border: 1px solid var(--border-strong); white-space: nowrap; }
   .pill.pending { background: var(--cta); color: var(--ink-inverse); border-color: var(--cta); }
