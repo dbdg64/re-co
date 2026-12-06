@@ -299,7 +299,6 @@ const SCHEMA = [
     expires_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS orders_created_idx ON orders (created_at)`,
-  `CREATE INDEX IF NOT EXISTS orders_phone_idx ON orders (customer_phone)`,
   `CREATE INDEX IF NOT EXISTS order_lines_order_idx ON order_lines (order_id)`,
   `CREATE INDEX IF NOT EXISTS outbox_status_idx ON notification_outbox (status)`
 ];
@@ -319,6 +318,7 @@ async function migrateAndSeed(): Promise<void> {
 /** Adds columns introduced after the first deployment. */
 async function migrateTables(): Promise<void> {
   await database.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone TEXT');
+  await database.execute('CREATE INDEX IF NOT EXISTS orders_phone_idx ON orders (customer_phone)');
   await database.execute('ALTER TABLE tables ADD COLUMN IF NOT EXISTS token TEXT');
   await database.execute(
     `UPDATE tables
