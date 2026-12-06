@@ -90,8 +90,8 @@ export async function deliverOrderNotification(orderId: string): Promise<Deliver
 export async function retryFailedNotifications(limit = 5): Promise<number> {
   await ready();
   const result = await db().execute({
-    sql: `SELECT DISTINCT order_id FROM notification_outbox
-      WHERE status = 'failed' ORDER BY id LIMIT ?`,
+    sql: `SELECT order_id FROM notification_outbox
+      WHERE status = 'failed' GROUP BY order_id ORDER BY MIN(id) LIMIT ?`,
     args: [limit]
   });
   let sent = 0;
