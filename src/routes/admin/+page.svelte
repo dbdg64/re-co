@@ -88,6 +88,16 @@
     document.getElementById(`archive-tab-${activeTab}`)?.focus();
   }
 
+  const dotPath = (values: number[]): string =>
+    values
+      .map((value, index) =>
+        value > 0
+          ? `M${(((index + 0.5) / values.length) * 100).toFixed(2)},${(100 - value).toFixed(2)} l0,0`
+          : ''
+      )
+      .filter(Boolean)
+      .join(' ');
+
   const linePoints = (values: number[]): string =>
     values
       .map((value, index) => `${(((index + 0.5) / values.length) * 100).toFixed(2)},${(100 - value).toFixed(2)}`)
@@ -540,17 +550,16 @@
 
             <div class="chart-wrap">
               <div class="legend">
-                <span class="k orders"></span> Orders
-                <span class="k line"></span> Revenue
+                <span class="k line"></span> Revenue per day · dots mark days with orders
               </div>
               <div class="plot">
                 <svg class="line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                   <polyline points={linePoints(a.days.map((day) => day.revenueHeight))} />
+                  <path class="dots" d={dotPath(a.days.map((day) => day.revenueHeight))} />
                 </svg>
                 <div class="days">
                   {#each a.days as day (day.day)}
                     <div class="day" title={`${day.day} ${monthLabel(a.month)}: ${day.orders} orders · ${day.revenue} EGP`}>
-                      <div class="bars"><span class="bar orders" style={`height: ${day.orderHeight}%`}></span></div>
                       <span class="day-num">{day.day}</span>
                     </div>
                   {/each}
@@ -923,6 +932,7 @@
 
   .line { position: absolute; left: 0; right: 0; top: 0; bottom: 14px; width: 100%; height: calc(100% - 14px); overflow: visible; pointer-events: none; }
   .line polyline { fill: none; stroke: var(--cta); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .line .dots { fill: none; stroke: var(--cta); stroke-width: 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 
   .callout { font-size: var(--text-sm); opacity: 0.85; }
   .callout strong { opacity: 1; }
