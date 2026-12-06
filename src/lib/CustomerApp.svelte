@@ -18,7 +18,7 @@
   import type { Menu, Product, OrderSnapshot, CartLine } from './types';
 
   let menu = $state<Menu | null>(null);
-  const tableLabel = $derived(menu?.table?.label ?? null);
+  const tableNumber = $derived(menu?.table?.id ?? null);
   let loading = $state(true);
   let error = $state('');
 
@@ -105,14 +105,14 @@
 <a class="skip-link" href="#menu">Skip to menu</a>
 
 <SiteHeader
-  tableId={tableLabel}
+  tableId={tableNumber}
   cartCount={cart.count}
   onOpenCart={() => (cartOpen = true)}
   onOpenOrder={openStatus}
 />
 
 <main>
-  <Hero tableId={tableLabel} onOrder={scrollToMenu} />
+  <Hero tableId={tableNumber} onOrder={scrollToMenu} />
   <MenuSection
     {menu}
     {loading}
@@ -122,7 +122,7 @@
   />
 </main>
 
-<SiteFooter tableId={tableLabel} onOpenOrder={openStatus} />
+<SiteFooter tableId={tableNumber} onOpenOrder={openStatus} />
 
 <CartBar onOpen={() => (cartOpen = true)} />
 
@@ -134,7 +134,7 @@
 
 <CartDrawer
   open={cartOpen}
-  tableId={tableLabel}
+  tableId={tableNumber}
   onClose={() => (cartOpen = false)}
   onCheckout={openCheckout}
   onBrowse={() => {
@@ -145,7 +145,7 @@
 
 <CheckoutPanel
   open={checkoutOpen}
-  tableId={tableLabel}
+  tableId={tableNumber}
   {tableToken}
   onClose={() => (checkoutOpen = false)}
   onSubmitted={orderSubmitted}
