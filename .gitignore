@@ -1,5 +1,6 @@
 node_modules/
 local-pg/
+static/uploads/
 dist/
 dist-server/
 *.db

@@ -13,6 +13,10 @@ export const variables = defineEnvVars({
     description: 'Neon Postgres connection string. Defaults to embedded Postgres in development.',
     schema: optional
   },
+  BLOB_READ_WRITE_TOKEN: {
+    description: 'Vercel Blob token for uploaded product photos. Falls back to static/uploads in development.',
+    schema: optional
+  },
   ADMIN_USERNAME: {
     description: 'First staff account, seeded when the database is empty.',
     schema: optional

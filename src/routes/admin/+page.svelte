@@ -376,7 +376,7 @@
               {/if}
             </div>
 
-            <form method="POST" action="?/updateProduct" class="edit">
+            <form method="POST" action="?/updateProduct" class="edit" enctype="multipart/form-data">
               <input type="hidden" name="productId" value={product.id} />
               <label class="name">
                 <span class="visually-hidden">Name</span>
@@ -390,6 +390,10 @@
               <label class="description">
                 <span class="visually-hidden">Description</span>
                 <input name="description" value={product.description} maxlength="300" />
+              </label>
+              <label class="image-field">
+                <span class="file-label">Replace photo</span>
+                <input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
               </label>
               <button class="save">Save</button>
             </form>
@@ -413,7 +417,7 @@
 
     <details class="category add">
       <summary><span>Add a product</span><span class="count">+</span></summary>
-      <form method="POST" action="?/createProduct" class="add-form">
+      <form method="POST" action="?/createProduct" class="add-form" enctype="multipart/form-data">
         <label><span>Name</span><input name="name" maxlength="80" required /></label>
         <label>
           <span>Category</span>
@@ -425,7 +429,7 @@
         </label>
         <label><span>Price (EGP)</span><input name="price" type="number" min="0" step="1" required /></label>
         <label><span>Description</span><input name="description" maxlength="300" /></label>
-        <label><span>Image path (optional)</span><input name="image" placeholder="/images/latte.jpg" /></label>
+        <label><span>Photo (optional)</span><input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" /></label>
         <button class="save">Add product</button>
       </form>
     </details>
@@ -544,6 +548,21 @@
 
   .edit { display: grid; grid-template-columns: minmax(120px, 1.2fr) 90px minmax(120px, 1.6fr) auto; gap: var(--space-2); align-items: center; min-width: 0; }
   .edit input { width: 100%; min-height: 40px; padding: 0 var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xs); font-size: var(--text-sm); }
+  .image-field { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); }
+  .file-label { font-size: var(--text-xs); font-weight: 700; opacity: 0.75; white-space: nowrap; }
+  input[type='file'] { padding: 6px 8px; font-size: var(--text-xs); cursor: pointer; }
+  input[type='file']::file-selector-button {
+    margin-right: var(--space-2);
+    padding: 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    cursor: pointer;
+  }
   .price { position: relative; display: block; }
   .price input { padding-right: 40px; }
   .egp { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 10px; opacity: 0.6; pointer-events: none; }

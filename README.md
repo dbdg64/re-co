@@ -36,6 +36,7 @@ Staff dashboard: <http://localhost:5173/admin/login>
 | --- | --- |
 | `DATABASE_URL` | Neon Postgres connection string. Leave empty for embedded local Postgres. |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | First staff account, seeded into an empty database. |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob token for uploaded product photos. In development, photos go to `static/uploads/`. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Optional new-order notifications. |
 | `CRON_SECRET` | Protects the Telegram retry endpoint. |
 
