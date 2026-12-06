@@ -229,6 +229,20 @@
     if (fresh.length > 0) playAlert();
   });
 
+  let copied = $state('');
+
+  async function copy(text: string, id: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = id;
+      setTimeout(() => {
+        if (copied === id) copied = '';
+      }, 1500);
+    } catch {
+      // Clipboard access can be blocked; the URL is still selectable.
+    }
+  }
+
   // ---- Availability: optimistic, no page refresh ----
   let availability = $state<Record<string, boolean>>({});
 
@@ -777,6 +791,49 @@
     </details>
   </section>
 
+  <section class="tables" aria-labelledby="tables-title">
+    <div class="section-head">
+      <h2 id="tables-title">Tables</h2>
+      <span class="hint">QR links and state</span>
+    </div>
+    <details class="category">
+      <summary><span>Table QR links</span><span class="count">{data.tables.length}</span></summary>
+      <ul class="table-list">
+        {#each data.tables as table (table.id)}
+          <li>
+            <span class="t-name">{table.label}</span>
+            <code class="t-url">{table.url}</code>
+            <button type="button" class="ghost small" onclick={() => copy(table.url, table.id)}>
+              {copied === table.id ? 'Copied' : 'Copy'}
+            </button>
+            <form method="POST" action="?/toggleTable" use:enhance>
+              <input type="hidden" name="tableId" value={table.id} />
+              <button class="availability" class:off={!table.active}>
+                {table.active ? 'Active' : 'Disabled'}
+              </button>
+            </form>
+          </li>
+        {/each}
+      </ul>
+    </details>
+  </section>
+
+  <section class="account" aria-labelledby="account-title">
+    <div class="section-head">
+      <h2 id="account-title">Account</h2>
+      <span class="hint">Signed in as {data.admin?.username ?? ''}</span>
+    </div>
+    <details class="category">
+      <summary><span>Change password</span><span class="count">•••</span></summary>
+      <form method="POST" action="?/changePassword" class="password-form" use:enhance>
+        <label><span>Current password</span><input name="current" type="password" autocomplete="current-password" required /></label>
+        <label><span>New password</span><input name="next" type="password" autocomplete="new-password" minlength="8" required /></label>
+        <label><span>Confirm new password</span><input name="confirm" type="password" autocomplete="new-password" minlength="8" required /></label>
+        <button class="save">Update password</button>
+      </form>
+    </details>
+  </section>
+
   <footer class="foot">
     <span>Re&amp;Co staff dashboard</span>
     <span class="status-order">Pending → Accepted → Preparing → Ready → Completed</span>
@@ -962,6 +1019,16 @@
   .m-time { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0.65; }
   .month-orders strong { font-variant-numeric: tabular-nums; }
 
+  .table-list { display: grid; }
+  .table-list li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); min-width: 0; }
+  .t-name { flex: none; width: 64px; font-size: var(--text-sm); font-weight: 700; }
+  .t-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); opacity: 0.75; }
+  .ghost.small { min-height: 32px; padding: 0 var(--space-3); font-size: var(--text-xs); }
+  .password-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: var(--space-3); align-items: end; padding: var(--space-4); border-top: 1px solid var(--border); }
+  .password-form label { display: grid; gap: var(--space-1); font-size: var(--text-xs); font-weight: 700; }
+  .password-form input { min-height: 42px; padding: 0 var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xs); font-size: var(--text-sm); }
+  .password-form .save { min-height: 42px; }
+
   .category { border: 1px solid var(--border); border-radius: var(--radius-reg); overflow: hidden; background: color-mix(in srgb, var(--surface) 35%, transparent); }
   .category + .category { margin-top: var(--space-3); }
   .category summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); cursor: pointer; font-weight: 700; }
@@ -1017,6 +1084,8 @@
     .row-actions { grid-column: 1 / -1; display: flex; gap: var(--space-2); }
     .availability { width: auto; padding-inline: var(--space-3); }
     .danger { width: auto; padding-inline: var(--space-2); }
+    .password-form { grid-template-columns: 1fr; }
+    .t-name { width: auto; }
   }
 
   @media (max-width: 560px) {

@@ -8,7 +8,7 @@ import type {
   SelectedOption
 } from '#lib/types';
 import { db, ready } from './db';
-import { getTable, isOrdersOpen } from './catalog';
+import { getTableByToken, isOrdersOpen } from './catalog';
 import { cairoMonthRange } from './time';
 import { formatOrderMessage, telegramConfigured } from './telegram';
 
@@ -114,13 +114,23 @@ function cleanNote(note: unknown): string | undefined {
 export async function createOrder(input: { tableId?: unknown; lines?: unknown }): Promise<OrderSnapshot> {
   await ready();
 
-  const tableId = typeof input.tableId === 'string' ? input.tableId.trim() : '';
-  const table = await getTable(tableId);
+  const tableToken = typeof input.tableId === 'string' ? input.tableId.trim() : '';
+  const table = await getTableByToken(tableToken);
   if (!table || !table.active) {
     throw new OrderError(400, 'This table is not recognised. Scan the QR code on your table and try again.');
   }
   if (!(await isOrdersOpen())) {
     throw new OrderError(409, 'The café is not taking orders right now. Please ask the team at the counter.');
+  }
+  const waiting = await db().execute({
+    sql: `SELECT id FROM orders WHERE table_id = ? AND status = 'pending' LIMIT 1`,
+    args: [table.id]
+  });
+  if (waiting.rows.length > 0) {
+    throw new OrderError(
+      409,
+      'There is already an order waiting at this table. Follow its status or cancel it before ordering again.'
+    );
   }
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
     throw new OrderError(400, 'Your cart is empty. Add something from the menu first.');
@@ -417,6 +427,24 @@ export async function listOrdersForMonth(month: string): Promise<OrderSnapshot[]
     args: [start, end]
   });
   return snapshotsFor(result.rows as unknown as OrderRow[]);
+}
+
+/** A customer may cancel their own order only while it is still pending. */
+export async function cancelPendingOrder(id: string): Promise<OrderSnapshot> {
+  await ready();
+  const result = await db().execute({
+    sql: `UPDATE orders SET status = 'cancelled', updated_at = ?
+      WHERE id = ? AND status = 'pending' RETURNING id`,
+    args: [new Date().toISOString(), id]
+  });
+  if (result.rows.length === 0) {
+    const existing = await getOrder(id);
+    if (!existing) throw new OrderError(404, 'We could not find that order.');
+    throw new OrderError(409, 'This order is no longer waiting for the café, so it cannot be cancelled here.');
+  }
+  const order = await getOrder(id);
+  if (!order) throw new OrderError(404, 'We could not find that order.');
+  return order;
 }
 
 export async function updateOrderStatus(id: string, status: OrderStatus): Promise<void> {

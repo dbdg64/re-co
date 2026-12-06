@@ -14,6 +14,21 @@ const ALLOWED = new Map([
 
 export class ImageError extends Error {}
 
+/** Reads the file signature so a renamed text file cannot pass as an image. */
+async function sniffType(file: File): Promise<string | null> {
+  const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const ascii = (offset: number, text: string) =>
+    [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
+
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((value, index) => bytes[index] === value)) {
+    return 'image/png';
+  }
+  if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
+  if (ascii(4, 'ftyp') && (ascii(8, 'avif') || ascii(8, 'avis'))) return 'image/avif';
+  return null;
+}
+
 function filenameFor(type: string): string {
   const extension = ALLOWED.get(type);
   return `products/${Date.now().toString(36)}-${randomBytes(6).toString('hex')}${extension}`;
@@ -26,14 +41,16 @@ function filenameFor(type: string): string {
 export async function saveProductImage(file: unknown): Promise<string | null> {
   if (!(file instanceof File) || file.size === 0) return null;
 
-  if (!ALLOWED.has(file.type)) {
-    throw new ImageError('Use a JPG, PNG, WebP or AVIF image.');
-  }
   if (file.size > MAX_BYTES) {
     throw new ImageError('The image must be smaller than 3 MB.');
   }
 
-  const pathname = filenameFor(file.type);
+  const type = await sniffType(file);
+  if (!type || !ALLOWED.has(type)) {
+    throw new ImageError('Use a real JPG, PNG, WebP or AVIF image.');
+  }
+
+  const pathname = filenameFor(type);
 
   if (BLOB_READ_WRITE_TOKEN) {
     const { put } = await import('@vercel/blob');
@@ -41,7 +58,7 @@ export async function saveProductImage(file: unknown): Promise<string | null> {
       access: 'public',
       token: BLOB_READ_WRITE_TOKEN,
       addRandomSuffix: false,
-      contentType: file.type
+      contentType: type
     });
     return blob.url;
   }

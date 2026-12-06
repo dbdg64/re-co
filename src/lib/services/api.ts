@@ -26,8 +26,16 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function getMenu(): Promise<Menu> {
-  return request<Menu>('/api/menu');
+export async function getMenu(tableToken?: string | null): Promise<Menu> {
+  const query = tableToken ? `?t=${encodeURIComponent(tableToken)}` : '';
+  return request<Menu>(`/api/menu${query}`);
+}
+
+/** Customers may cancel only while the café has not accepted the order. */
+export async function cancelOrder(id: string): Promise<OrderSnapshot> {
+  return request<OrderSnapshot>(`/api/orders/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST'
+  });
 }
 
 export async function submitOrder(order: OrderRequest): Promise<OrderSnapshot> {

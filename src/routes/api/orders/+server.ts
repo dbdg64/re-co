@@ -1,11 +1,42 @@
 import { json } from '@sveltejs/kit';
 import { createOrder, OrderError } from '#lib/server/orders';
 import { deliverOrderNotification, retryFailedNotifications } from '#lib/server/telegram';
+import { getTableByToken } from '#lib/server/catalog';
+import { hitLimit } from '#lib/server/rate-limit';
 
-export async function POST({ request, platform }) {
+const WINDOW_SECONDS = 10 * 60;
+
+function limited(retryAfter: number, message: string): Response {
+  return json(
+    { error: message },
+    { status: 429, headers: { 'retry-after': String(retryAfter) } }
+  );
+}
+
+export async function POST({ request, platform, getClientAddress }) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') {
     return json({ error: 'Invalid request.' }, { status: 400 });
+  }
+
+  const ip = getClientAddress();
+  const byIp = await hitLimit(`order:ip:${ip}`, 60, WINDOW_SECONDS);
+  if (!byIp.allowed) {
+    return limited(
+      byIp.retryAfter,
+      `Too many orders from this device. Try again in ${Math.ceil(byIp.retryAfter / 60)} minutes.`
+    );
+  }
+
+  const table = typeof body.tableId === 'string' ? await getTableByToken(body.tableId) : null;
+  if (table) {
+    const byTable = await hitLimit(`order:table:${table.id}`, 10, WINDOW_SECONDS);
+    if (!byTable.allowed) {
+      return limited(
+        byTable.retryAfter,
+        `Too many orders from this table. Try again in ${Math.ceil(byTable.retryAfter / 60)} minutes.`
+      );
+    }
   }
 
   let order;

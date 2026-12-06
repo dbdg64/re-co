@@ -13,11 +13,12 @@
   import OrderToast from './components/OrderToast.svelte';
   import { getMenu, subscribeToOrder } from './services/api';
   import { cart } from './state/cart.svelte';
-  import { tableId, orderContext } from './state/context.svelte';
+  import { tableToken, orderContext } from './state/context.svelte';
   import { notifications } from './state/notifications.svelte';
   import type { Menu, Product, OrderSnapshot, CartLine } from './types';
 
   let menu = $state<Menu | null>(null);
+  const tableLabel = $derived(menu?.table?.label ?? null);
   let loading = $state(true);
   let error = $state('');
 
@@ -32,7 +33,7 @@
     loading = true;
     error = '';
     try {
-      menu = await getMenu();
+      menu = await getMenu(tableToken);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'The menu could not be loaded.';
     } finally {
@@ -104,14 +105,14 @@
 <a class="skip-link" href="#menu">Skip to menu</a>
 
 <SiteHeader
-  {tableId}
+  tableId={tableLabel}
   cartCount={cart.count}
   onOpenCart={() => (cartOpen = true)}
   onOpenOrder={openStatus}
 />
 
 <main>
-  <Hero {tableId} onOrder={scrollToMenu} />
+  <Hero tableId={tableLabel} onOrder={scrollToMenu} />
   <MenuSection
     {menu}
     {loading}
@@ -121,7 +122,7 @@
   />
 </main>
 
-<SiteFooter {tableId} onOpenOrder={openStatus} />
+<SiteFooter tableId={tableLabel} onOpenOrder={openStatus} />
 
 <CartBar onOpen={() => (cartOpen = true)} />
 
@@ -133,7 +134,7 @@
 
 <CartDrawer
   open={cartOpen}
-  {tableId}
+  tableId={tableLabel}
   onClose={() => (cartOpen = false)}
   onCheckout={openCheckout}
   onBrowse={() => {
@@ -144,7 +145,8 @@
 
 <CheckoutPanel
   open={checkoutOpen}
-  {tableId}
+  tableId={tableLabel}
+  {tableToken}
   onClose={() => (checkoutOpen = false)}
   onSubmitted={orderSubmitted}
 />

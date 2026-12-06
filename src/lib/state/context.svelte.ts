@@ -1,6 +1,6 @@
-/** QR entry context. In production the backend validates the table identifier. */
+/** QR entry context. The URL carries an opaque table token, never a table number. */
 const params = new URLSearchParams(window.location.search);
-export const tableId: string | null = params.get('table');
+export const tableToken: string | null = params.get('t');
 
 class OrderContext {
   last = $state<{ id: string; tableId: string } | null>((() => {

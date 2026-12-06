@@ -97,16 +97,43 @@ export interface TableInfo {
   active: boolean;
 }
 
-export async function getTable(id: string | null | undefined): Promise<TableInfo | null> {
-  if (!id) return null;
+export interface AdminTable extends TableInfo {
+  token: string;
+}
+
+/** Resolves the unguessable token in a table's QR code. */
+export async function getTableByToken(token: string | null | undefined): Promise<TableInfo | null> {
+  if (!token) return null;
   await ready();
   const result = await db().execute({
-    sql: 'SELECT id, label, active FROM tables WHERE id = ?',
-    args: [id]
+    sql: 'SELECT id, label, active FROM tables WHERE token = ?',
+    args: [token]
   });
   const row = result.rows[0];
   if (!row) return null;
   return { id: String(row.id), label: String(row.label), active: row.active === true };
+}
+
+export async function listTables(): Promise<AdminTable[]> {
+  await ready();
+  const result = await db().execute(
+    'SELECT id, label, active, token FROM tables ORDER BY length(id), id'
+  );
+  return result.rows.map((row) => ({
+    id: String(row.id),
+    label: String(row.label),
+    active: row.active === true,
+    token: String(row.token ?? '')
+  }));
+}
+
+export async function toggleTable(id: string): Promise<boolean> {
+  await ready();
+  const result = await db().execute({
+    sql: 'UPDATE tables SET active = NOT active WHERE id = ? RETURNING active',
+    args: [id]
+  });
+  return result.rows[0]?.active === true;
 }
 
 export async function isOrdersOpen(): Promise<boolean> {

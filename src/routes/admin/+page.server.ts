@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { getMenu, getPendingLifetime, isOrdersOpen, setOrdersOpen, setPendingLifetime } from '#lib/server/catalog';
+import { getMenu, getPendingLifetime, isOrdersOpen, listTables, setOrdersOpen, setPendingLifetime, toggleTable as flipTable } from '#lib/server/catalog';
 import {
   cancelStalePending,
   listOrderMonths,
@@ -11,7 +11,8 @@ import {
   updateOrderStatus
 } from '#lib/server/orders';
 import { db, ready } from '#lib/server/db';
-import { endSession } from '#lib/server/auth';
+import { endSession, startSession } from '#lib/server/auth';
+import { hashPassword, verifyPassword } from '#lib/server/password';
 import { deleteProductImage, ImageError, saveProductImage } from '#lib/server/images';
 import { buildMonthAnalytics } from '#lib/server/analytics';
 import { shiftMonth } from '#lib/server/time';
@@ -21,11 +22,12 @@ export async function load({ url }) {
   const lifetime = await getPendingLifetime();
   const expired = await cancelStalePending(lifetime);
 
-  const [orders, menu, open, months] = await Promise.all([
+  const [orders, menu, open, months, tables] = await Promise.all([
     listOrders(100),
     getMenu(),
     isOrdersOpen(),
-    listOrderMonths()
+    listOrderMonths(),
+    listTables()
   ]);
 
   const active = orders.filter((order) => !['completed', 'rejected', 'cancelled'].includes(order.status));
@@ -52,6 +54,7 @@ export async function load({ url }) {
     all: url.searchParams.get('all') === '1',
     recentCutoff: new Date(since).toISOString(),
     months,
+    tables: tables.map((table) => ({ ...table, url: `${url.origin}/?t=${table.token}` })),
     month,
     monthOrders,
     analytics,
@@ -65,8 +68,9 @@ export async function load({ url }) {
   };
 }
 
-function requireAdmin(locals: App.Locals): void {
+function requireAdmin(locals: App.Locals): { id: string; username: string } {
   if (!locals.admin) redirect(303, '/admin/login');
+  return locals.admin;
 }
 
 export const actions = {
@@ -219,6 +223,46 @@ export const actions = {
     await database.execute({ sql: 'DELETE FROM products WHERE id = ?', args: [id] });
     await deleteProductImage(product.rows[0]?.image as string | null);
     return { message: 'Product removed.' };
+  },
+
+  changePassword: async ({ request, locals, cookies }) => {
+    const admin = requireAdmin(locals);
+    const data = await request.formData();
+    const current = String(data.get('current') ?? '');
+    const next = String(data.get('next') ?? '');
+    const confirm = String(data.get('confirm') ?? '');
+
+    if (next.length < 8) return fail(400, { error: 'The new password must be at least 8 characters.' });
+    if (next !== confirm) return fail(400, { error: 'The new passwords do not match.' });
+
+    const database = db();
+    const result = await database.execute({
+      sql: 'SELECT username, password_hash FROM admin_users WHERE id = ?',
+      args: [admin.id]
+    });
+    const account = result.rows[0];
+    if (!account || !verifyPassword(current, String(account.password_hash))) {
+      return fail(401, { error: 'Your current password is wrong.' });
+    }
+
+    await database.execute({
+      sql: 'UPDATE admin_users SET password_hash = ? WHERE id = ?',
+      args: [hashPassword(next), admin.id]
+    });
+    await database.execute({
+      sql: 'DELETE FROM admin_sessions WHERE admin_id = ?',
+      args: [admin.id]
+    });
+    await startSession(cookies, { id: admin.id, username: String(account.username) });
+    return { message: 'Password updated. Other devices were signed out.' };
+  },
+
+  toggleTable: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const id = String((await request.formData()).get('tableId') ?? '');
+    if (!id) return fail(400, { error: 'Missing table.' });
+    const active = await flipTable(id);
+    return { message: `Table ${id} is now ${active ? 'active' : 'disabled'}.` };
   },
 
   logout: async ({ cookies }) => {

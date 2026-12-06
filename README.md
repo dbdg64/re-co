@@ -15,14 +15,16 @@ cp .env.example .env
 npm run dev
 ```
 
-Open the QR-style entry with a table identifier:
+Open a table's QR link. Tokens are random and per table; copy the link from
+**/admin → Tables**:
 
 ```
-http://localhost:5173/?table=12
+http://localhost:5173/?t=<table-token>
 ```
 
-Without `?table=`, the menu still works for browsing, but the cart explains
-that ordering needs a table and the server rejects the order.
+Without a valid `?t=` token, the menu still works for browsing, but the cart
+explains that ordering needs a table and the server rejects the order.
+Plain `?table=12` links are intentionally not accepted.
 
 Staff dashboard: <http://localhost:5173/admin/login>
 

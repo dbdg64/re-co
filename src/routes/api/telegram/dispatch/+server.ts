@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import { dev } from '$app/env';
 import { CRON_SECRET } from '$app/env/private';
 import { retryFailedNotifications } from '#lib/server/telegram';
+import { pruneLimits } from '#lib/server/rate-limit';
 
 /**
  * Retries failed Telegram notifications. Call it from a cron job:
@@ -19,5 +20,6 @@ export async function GET({ request }) {
   }
 
   const sent = await retryFailedNotifications(20);
+  await pruneLimits();
   return json({ ok: true, sent });
 }

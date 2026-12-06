@@ -1,7 +1,7 @@
 <script lang="ts">
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
-  import { getOrder, subscribeToOrder, submitReview } from '../services/api';
+  import { cancelOrder, getOrder, subscribeToOrder, submitReview } from '../services/api';
   import { myRatings } from '../state/ratings.svelte';
   import type { OrderSnapshot, OrderStatus } from '../types';
 
@@ -33,6 +33,8 @@
   let sendingReviews = $state(false);
   let reviewError = $state('');
   let reviewNotice = $state('');
+  let cancelling = $state(false);
+  let cancelError = $state('');
 
   const canRate = $derived(order?.status === 'ready' || order?.status === 'completed');
   const ratingOrderId = $derived(order?.id ?? '');
@@ -79,6 +81,20 @@
     }
   }
 
+  async function cancelCurrent() {
+    if (!order || cancelling) return;
+    if (!confirm('Cancel this order? The café will stop preparing it.')) return;
+    cancelling = true;
+    cancelError = '';
+    try {
+      order = await cancelOrder(order.id);
+    } catch (cause) {
+      cancelError = cause instanceof Error ? cause.message : 'The order could not be cancelled.';
+    } finally {
+      cancelling = false;
+    }
+  }
+
   async function sendRatings() {
     if (!order || sendingReviews || draftCount === 0) return;
     sendingReviews = true;
@@ -106,6 +122,15 @@
 
   function starPressed(productId: string, score: number): boolean {
     return (draftRatings[productId] ?? myRatings.get(ratingOrderId, productId)?.rating ?? 0) === score;
+  }
+
+  const EXTRA_LABELS: Partial<Record<OrderStatus, string>> = {
+    rejected: 'Rejected',
+    cancelled: 'Cancelled'
+  };
+
+  function statusLabel(status: OrderStatus): string {
+    return stages.find((stage) => stage.key === status)?.label ?? EXTRA_LABELS[status] ?? status;
   }
 
   function stageIndex(status: OrderStatus) {
@@ -148,7 +173,7 @@
       <div class="status-hero" aria-live="polite" aria-atomic="true">
         <Icon name={order.status === 'ready' || order.status === 'completed' ? 'check-circle' : 'clock'} size={28} />
         <div>
-          <strong>{stages[stageIndex(order.status)]?.label ?? order.status}</strong>
+          <strong>{statusLabel(order.status)}</strong>
           <span>{stages[stageIndex(order.status)]?.hint ?? ''}</span>
         </div>
       </div>
@@ -183,6 +208,22 @@
         <span>{order.lines.length} {order.lines.length === 1 ? 'item' : 'items'}</span>
         <strong>{order.total} EGP</strong>
       </div>
+
+      {#if order.status === 'pending'}
+        <div class="cancel-box">
+          <button
+            type="button"
+            class="cancel-order"
+            onclick={cancelCurrent}
+            disabled={cancelling}
+            aria-busy={cancelling}
+          >
+            {cancelling ? 'Cancelling…' : 'Cancel order'}
+          </button>
+          <p>You can cancel until the café accepts your order.</p>
+          {#if cancelError}<p class="cancel-error" role="alert">{cancelError}</p>{/if}
+        </div>
+      {/if}
 
       {#if canRate}
         <fieldset class="rate">
@@ -262,6 +303,13 @@
 
   .receipt { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border-radius: var(--radius-reg); font-size: var(--text-sm); }
   .receipt strong { font-variant-numeric: tabular-nums; }
+
+  .cancel-box { display: grid; gap: var(--space-2); justify-items: start; }
+  .cancel-order { min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--cta); border-radius: 999px; background: transparent; color: var(--cta); font-weight: 700; }
+  .cancel-order:hover:not(:disabled) { background: color-mix(in srgb, var(--cta) 10%, transparent); }
+  .cancel-order:disabled { opacity: 0.6; cursor: progress; }
+  .cancel-box p { font-size: var(--text-xs); opacity: 0.8; }
+  .cancel-box .cancel-error { color: var(--cta); opacity: 1; }
 
   .rate { display: grid; gap: var(--space-3); border: 0; padding: 0; margin: 0; }
   .rate legend { padding: 0; margin-bottom: var(--space-2); font-weight: 700; }

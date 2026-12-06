@@ -48,6 +48,8 @@ export interface Product {
 export interface Menu {
   categories: Category[];
   products: Product[];
+  /** Present when the request carried a valid table QR token. */
+  table?: { id: string; label: string };
 }
 
 export interface SelectedOption {

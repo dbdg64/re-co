@@ -9,11 +9,15 @@
   let {
     open,
     tableId,
+    tableToken,
     onClose,
     onSubmitted
   }: {
     open: boolean;
+    /** Human-readable table, e.g. "Table 12". */
     tableId: string | null;
+    /** Opaque QR token sent to the server. */
+    tableToken: string | null;
     onClose: () => void;
     onSubmitted: (order: OrderSnapshot) => void;
   } = $props();
@@ -22,11 +26,11 @@
   let error = $state('');
 
   async function send() {
-    if (!tableId || submitting) return;
+    if (!tableToken || submitting) return;
     submitting = true;
     error = '';
     try {
-      const order = await submitOrder({ tableId, lines: cart.toRequest() });
+      const order = await submitOrder({ tableId: tableToken, lines: cart.toRequest() });
       cart.clear();
       orderContext.remember(order.id, order.tableId);
       onSubmitted(order);
@@ -65,7 +69,7 @@
       </div>
     {/if}
 
-    <button type="button" class="send" onclick={send} disabled={submitting || !tableId || cart.count === 0} aria-busy={submitting}>
+    <button type="button" class="send" onclick={send} disabled={submitting || !tableToken || cart.count === 0} aria-busy={submitting}>
       {submitting ? 'Sending order…' : `Send order · ${cart.estimatedTotal} EGP`}
       {#if !submitting}<Icon name="arrow-right" size={18} />{/if}
     </button>

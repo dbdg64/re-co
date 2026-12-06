@@ -1,5 +1,6 @@
 import { dev } from '$app/env';
 import { ADMIN_PASSWORD, ADMIN_USERNAME, DATABASE_URL } from '$app/env/private';
+import { randomBytes } from 'node:crypto';
 import { sampleMenu } from '#lib/data/menu';
 import { hashPassword } from './password';
 
@@ -220,7 +221,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tables (
     id TEXT PRIMARY KEY,
     label TEXT NOT NULL,
-    active BOOLEAN NOT NULL DEFAULT TRUE
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    token TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,
@@ -277,6 +279,11 @@ const SCHEMA = [
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    reset_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS admin_sessions (
     id TEXT PRIMARY KEY,
     admin_id TEXT NOT NULL,
@@ -293,10 +300,40 @@ async function migrateAndSeed(): Promise<void> {
   // One transaction (one round trip on Neon) for all idempotent DDL.
   await database.batch(SCHEMA.map((sql) => ({ sql })));
 
+  await migrateTables();
+  await resetInventedRatings();
   await seedSettings();
   await seedMenu();
   await seedTables();
   await seedAdmin();
+}
+
+/** Gives every table an unguessable QR token, including tables from older databases. */
+async function migrateTables(): Promise<void> {
+  await database.execute('ALTER TABLE tables ADD COLUMN IF NOT EXISTS token TEXT');
+  await database.execute(
+    `UPDATE tables
+      SET token = substr(md5(random()::text || clock_timestamp()::text || id), 1, 20)
+      WHERE token IS NULL OR token = ''`
+  );
+  await database.execute('CREATE UNIQUE INDEX IF NOT EXISTS tables_token_idx ON tables (token)');
+}
+
+/** Removes the invented demo ratings once, while keeping real review aggregates. */
+async function resetInventedRatings(): Promise<void> {
+  const marker = await database.execute({
+    sql: `SELECT 1 FROM settings WHERE key = 'ratings_reset_v1'`
+  });
+  if (marker.rows.length > 0) return;
+  await database.batch([
+    {
+      sql: `UPDATE products p SET rating = NULL, review_count = 0
+        WHERE NOT EXISTS (SELECT 1 FROM reviews r WHERE r.product_id = p.id)`
+    },
+    {
+      sql: `INSERT INTO settings (key, value) VALUES ('ratings_reset_v1', '1') ON CONFLICT (key) DO NOTHING`
+    }
+  ]);
 }
 
 async function seedMenu(): Promise<void> {
@@ -377,8 +414,8 @@ async function seedTables(): Promise<void> {
   const statements: SqlStatement[] = [];
   for (let number = 1; number <= 24; number += 1) {
     statements.push({
-      sql: `INSERT INTO tables (id, label, active) VALUES (?, ?, TRUE) ON CONFLICT (id) DO NOTHING`,
-      args: [String(number), `Table ${number}`]
+      sql: `INSERT INTO tables (id, label, active, token) VALUES (?, ?, TRUE, ?) ON CONFLICT (id) DO NOTHING`,
+      args: [String(number), `Table ${number}`, randomBytes(15).toString('base64url')]
     });
   }
   await database.batch(statements);
