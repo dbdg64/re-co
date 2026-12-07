@@ -171,8 +171,8 @@
     z-index: -1;
     background: linear-gradient(
       to bottom,
-      rgb(221 206 203 / 70%),
-      rgb(221 206 203 / 82%)
+      rgb(255 243 224 / 70%),
+      rgb(255 243 224 / 82%)
     );
   }
 
@@ -221,7 +221,7 @@
     background: rgb(255 255 255 / 52%);
     color: var(--ink);
     font-size: var(--text-base);
-    box-shadow: 0 10px 24px -18px rgb(89 51 29 / 42%);
+    box-shadow: 0 10px 24px -18px rgb(30 18 10 / 42%);
     backdrop-filter: blur(12px);
   }
   .search input::placeholder { color: var(--ink); opacity: 0.68; }

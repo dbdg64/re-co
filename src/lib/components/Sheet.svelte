@@ -121,7 +121,7 @@
     inset: 0;
     border: 0;
     padding: 0;
-    background: rgb(89 51 29 / 46%);
+    background: rgb(30 18 10 / 46%);
     cursor: default;
   }
 

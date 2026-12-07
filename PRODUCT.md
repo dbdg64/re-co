@@ -43,7 +43,7 @@ Table-aware QR ordering: the table context travels with the customer through ord
 ## Brand Commitments
 
 - Name: Re&Co.
-- Palette from `colors` / Figma variables: #DDCECB, #D9C2AD, #59331D, #8C3503, #A67356. No new hues without approval.
+- Palette: “Retro Diner”, approved 2026-12-07 (replaces the original neutrals) — #FFF3E0 ground, #FFFDF6 surface, #1E120A ink, #C7351B CTA, #1F7A73 secondary, #F4B41A highlight. No new hues without approval.
 - Typography: Inria Sans for UI, Inria Serif for display; one restrained Great Vibes accent (hero tagline only). Inter in the wireframe was scaffolding, not the identity.
 - Greys in the wireframe were scratch placeholders, not design intent.
 - Warm, clean, modern coffee-shop character; avoid generic templates.

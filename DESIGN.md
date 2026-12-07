@@ -2,19 +2,22 @@
 
 Source of truth: `colors`, Figma variables in `Re&Co.fig`, and the moodboard canvas. The wireframe greys and Inter were placeholders and are not part of the system.
 
+**Approved direction (2026-12-07): “Retro Diner”** replaces the original low-chroma warm neutrals, which read too calm for the brand. The old palette is retained in `Re&Co.fig` for reference only.
+
 ## Color roles
 
 | Role | Token | Value | Use |
 |---|---|---|---|
-| Background | `--bg` | `#DDCECB` | Page ground |
-| Surface | `--surface` | `#D9C2AD` | Cards, alternate sections |
-| Ink | `--ink` | `#59331D` | Headings and body text |
-| Inverse ink | `--ink-inverse` | `#FFFFFF` | Text on dark surfaces (already in wireframe) |
-| Accent / CTA | `--cta` | `#8C3503` | Primary actions, focus ring |
-| Secondary | `--secondary` | `#A67356` | Surfaces, borders, icons — never small text on light ground |
-| Hairline | `--border` | `#59331D` at 12–16% | Derived tint to separate `#D9C2AD` cards from `#DDCECB` ground |
+| Background | `--bg` | `#FFF3E0` | Page ground |
+| Surface | `--surface` | `#FFFDF6` | Cards, sheets, alternate sections |
+| Ink | `--ink` | `#1E120A` | Headings and body text |
+| Inverse ink | `--ink-inverse` | `#FFF4E8` | Text on ink and CTA surfaces |
+| Accent / CTA | `--cta` | `#C7351B` | Primary actions, focus ring |
+| Secondary | `--secondary` | `#1F7A73` | Support text, chips, icons, selected states |
+| Highlight | `--accent` | `#F4B41A` | Table badge, status, decoration — always with ink text |
+| Hairline | `--border` | `#1E120A` at 12–16% | Separators and card edges |
 
-Contrast check: ink on bg 7.18:1; ink on surface 6.40:1; inverse ink on ink 10.96:1; inverse ink on CTA 8.00:1; secondary as text on bg 2.64:1 (prohibited); white on secondary 4.03:1 (prohibited for normal text).
+Contrast check: ink on bg ≈ 17:1; ink on surface ≈ 17:1; inverse ink on CTA ≈ 4.9:1; secondary on bg ≈ 4.7:1 (small text minimum); ink on highlight ≈ 10.5:1. Never set inverse ink on highlight, or highlight text on bg.
 
 ## Radius scale (from Figma variables)
 

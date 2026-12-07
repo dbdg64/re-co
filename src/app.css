@@ -110,19 +110,20 @@
 
 :root {
   /* Palette — the only hues in the system */
-  --bg: #DDCECB;
-  --surface: #D9C2AD;
-  --ink: #59331D;
-  --ink-inverse: #FFFFFF;
-  --cta: #8C3503;
-  --secondary: #A67356;
-  --border: rgb(89 51 29 / 16%);
-  --border-strong: rgb(89 51 29 / 32%);
+  --bg: #FFF3E0;
+  --surface: #FFFDF6;
+  --ink: #1E120A;
+  --ink-inverse: #FFF4E8;
+  --cta: #C7351B;
+  --secondary: #1F7A73;
+  --accent: #F4B41A;
+  --border: rgb(30 18 10 / 16%);
+  --border-strong: rgb(30 18 10 / 32%);
   --surface-tint: rgb(255 255 255 / 18%);
 
   /* Derived shading for depth, tinted from the world, never grey */
-  --shadow-soft: 0 10px 28px -12px rgb(89 51 29 / 30%);
-  --shadow-lift: 0 16px 36px -16px rgb(89 51 29 / 42%);
+  --shadow-soft: 0 10px 28px -12px rgb(30 18 10 / 30%);
+  --shadow-lift: 0 16px 36px -16px rgb(30 18 10 / 42%);
 
   /* Radius — from Figma variables */
   --radius-xs: 4px;

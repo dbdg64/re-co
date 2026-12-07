@@ -31,7 +31,7 @@
     background: var(--ink);
     color: var(--ink-inverse);
     border-top: 1px solid rgb(255 255 255 / 16%);
-    box-shadow: 0 -12px 32px -20px rgb(89 51 29 / 50%);
+    box-shadow: 0 -12px 32px -20px rgb(30 18 10 / 50%);
     padding-bottom: env(safe-area-inset-bottom);
   }
 

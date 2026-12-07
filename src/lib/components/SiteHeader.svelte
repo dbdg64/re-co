@@ -79,9 +79,9 @@
     padding: 0 var(--space-3) 0 var(--space-4);
     border: 1px solid rgb(255 255 255 / 24%);
     border-radius: 999px;
-    background: rgb(89 51 29 / 76%);
+    background: rgb(30 18 10 / 76%);
     box-shadow:
-      0 14px 34px -18px rgb(89 51 29 / 58%),
+      0 14px 34px -18px rgb(30 18 10 / 58%),
       inset 0 1px 0 rgb(255 255 255 / 12%);
     backdrop-filter: blur(18px) saturate(135%);
   }
@@ -132,7 +132,7 @@
     padding: 0 var(--space-3);
     border: 1px solid rgb(255 255 255 / 42%);
     border-radius: 999px;
-    background: rgb(89 51 29 / 78%);
+    background: rgb(30 18 10 / 78%);
     font-size: var(--text-xs);
     line-height: 30px;
     white-space: nowrap;

@@ -136,7 +136,7 @@
     overflow: hidden;
     border: 1px solid rgb(255 255 255 / 42%);
     border-radius: 50%;
-    background: rgb(217 194 173 / 55%);
+    background: rgb(255 253 246 / 55%);
     color: var(--ink);
     backdrop-filter: blur(10px);
     transition:
@@ -145,7 +145,7 @@
       opacity var(--duration) var(--ease-out),
       border-width var(--duration) var(--ease-out);
   }
-  .scroll-btn:hover:not(:disabled) { background: rgb(217 194 173 / 82%); }
+  .scroll-btn:hover:not(:disabled) { background: rgb(255 253 246 / 82%); }
   .scroll-btn:active:not(:disabled) { transform: scale(0.96); }
   .scroll-btn.is-hidden {
     flex-basis: 0;
@@ -162,10 +162,10 @@
     min-width: 0;
     gap: var(--space-2);
     padding: var(--space-2);
-    background: rgb(217 194 173 / 58%);
+    background: rgb(255 253 246 / 58%);
     border: 1px solid rgb(255 255 255 / 36%);
     border-radius: 999px;
-    box-shadow: 0 10px 24px -16px rgb(89 51 29 / 40%);
+    box-shadow: 0 10px 24px -16px rgb(30 18 10 / 40%);
     backdrop-filter: blur(14px) saturate(120%);
     overflow-x: auto;
     overscroll-behavior-x: contain;

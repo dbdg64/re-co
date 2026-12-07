@@ -137,10 +137,10 @@
     inset: 0;
     background: linear-gradient(
       to bottom,
-      rgb(89 51 29 / 0%) 30%,
-      rgb(89 51 29 / 12%) 54%,
-      rgb(217 194 173 / 62%) 78%,
-      rgb(217 194 173 / 86%) 100%
+      rgb(30 18 10 / 0%) 30%,
+      rgb(30 18 10 / 12%) 54%,
+      rgb(255 253 246 / 62%) 78%,
+      rgb(255 253 246 / 86%) 100%
     );
   }
 
@@ -170,9 +170,9 @@
     padding: var(--space-12) var(--space-4) var(--space-4);
     background: linear-gradient(
       to bottom,
-      rgb(217 194 173 / 0%) 0%,
-      rgb(217 194 173 / 82%) 32%,
-      rgb(217 194 173 / 96%) 100%
+      rgb(255 253 246 / 0%) 0%,
+      rgb(255 253 246 / 82%) 32%,
+      rgb(255 253 246 / 96%) 100%
     );
     backdrop-filter: blur(16px) saturate(115%);
     mask-image: linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 70%) 24%, black 58%);
@@ -181,14 +181,14 @@
 
   @supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) {
     .card-body {
-      background: linear-gradient(to bottom, rgb(217 194 173 / 88%), rgb(217 194 173 / 97%));
+      background: linear-gradient(to bottom, rgb(255 253 246 / 88%), rgb(255 253 246 / 97%));
     }
   }
   @supports not (mask-image: linear-gradient(to bottom, transparent, black)) {
     .card-body {
       mask-image: none;
       -webkit-mask-image: none;
-      background: linear-gradient(to bottom, rgb(217 194 173 / 80%), rgb(217 194 173 / 96%));
+      background: linear-gradient(to bottom, rgb(255 253 246 / 80%), rgb(255 253 246 / 96%));
     }
   }
 

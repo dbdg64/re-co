@@ -55,7 +55,7 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: linear-gradient(to bottom, rgb(89 51 29 / 72%), rgb(89 51 29 / 84%));
+    background: linear-gradient(to bottom, rgb(30 18 10 / 72%), rgb(30 18 10 / 84%));
   }
 
   .hero-inner {

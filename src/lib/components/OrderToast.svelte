@@ -74,7 +74,7 @@
     padding: var(--space-3);
     border: 1px solid rgb(255 255 255 / 26%);
     border-radius: var(--radius-reg);
-    background: rgb(89 51 29 / 90%);
+    background: rgb(30 18 10 / 90%);
     box-shadow: var(--shadow-lift);
     backdrop-filter: blur(16px);
     color: var(--ink-inverse);
