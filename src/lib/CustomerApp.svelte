@@ -47,14 +47,24 @@
     document.body.classList.toggle('has-cart', cart.count > 0);
   });
 
-  /** Watch the last order even when the tracking sheet is closed or the page is hidden. */
-  let observedStatus = '';
+  /**
+   * Watch the last order even when the tracking sheet is closed.
+   * The first snapshot only records the current status: an order that was
+   * already cancelled (or ready) before this visit must not re-announce itself.
+   */
   $effect(() => {
     const id = orderContext.last?.id;
     if (!id) return;
-    observedStatus = '';
+    let observedStatus = '';
+    let seen = false;
     const unsubscribe = subscribeToOrder(id, (snapshot) => {
-      if (!snapshot || snapshot.status === observedStatus) return;
+      if (!snapshot) return;
+      if (!seen) {
+        seen = true;
+        observedStatus = snapshot.status;
+        return;
+      }
+      if (snapshot.status === observedStatus) return;
       observedStatus = snapshot.status;
       if (snapshot.status === 'ready' || snapshot.status === 'rejected' || snapshot.status === 'cancelled') {
         notifications.show(snapshot);

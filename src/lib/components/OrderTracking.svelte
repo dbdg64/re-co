@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { cancelOrder, getOrder, subscribeToOrder, submitReview } from '../services/api';
   import { myRatings } from '../state/ratings.svelte';
+  import { orderContext } from '../state/context.svelte';
   import type { OrderSnapshot, OrderStatus } from '../types';
 
   let {
@@ -88,6 +89,7 @@
     cancelError = '';
     try {
       order = await cancelOrder(order.id);
+      orderContext.forget();
     } catch (cause) {
       cancelError = cause instanceof Error ? cause.message : 'The order could not be cancelled.';
     } finally {

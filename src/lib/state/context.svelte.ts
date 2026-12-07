@@ -14,6 +14,16 @@ class OrderContext {
     }
   })());
 
+  /** Stops watching an order the customer has cancelled themselves. */
+  forget(): void {
+    this.last = null;
+    try {
+      localStorage.removeItem('reco-last-order');
+    } catch {
+      // Nothing to clean up when storage is unavailable.
+    }
+  }
+
   remember(id: string, table: string): void {
     this.last = { id, tableId: table };
     try {
