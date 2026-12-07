@@ -38,6 +38,18 @@ export async function cancelOrder(id: string): Promise<OrderSnapshot> {
   });
 }
 
+export interface LoyaltyLookup {
+  available: number;
+  progress: number;
+  needed: number;
+  rewardsReady: number;
+  cost: number;
+}
+
+export async function lookupLoyalty(phone: string): Promise<LoyaltyLookup> {
+  return request<LoyaltyLookup>(`/api/loyalty?phone=${encodeURIComponent(phone)}`);
+}
+
 export async function submitOrder(order: OrderRequest): Promise<OrderSnapshot> {
   return request<OrderSnapshot>('/api/orders', {
     method: 'POST',

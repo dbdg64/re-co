@@ -4,6 +4,7 @@ import { db, ready } from './db';
 interface CategoryRow {
   id: string;
   name: string;
+  drink: boolean;
 }
 
 interface ProductRow {
@@ -42,7 +43,7 @@ export async function getMenu(): Promise<Menu> {
   const database = db();
 
   const [categoryResult, productResult, groupResult, choiceResult] = await Promise.all([
-    database.execute('SELECT id, name FROM categories ORDER BY sort_order, name'),
+    database.execute('SELECT id, name, drink FROM categories ORDER BY sort_order, name'),
     database.execute(
       'SELECT id, category_id, name, description, price, image, available, rating, review_count, sort_order FROM products ORDER BY sort_order, name'
     ),
@@ -70,6 +71,9 @@ export async function getMenu(): Promise<Menu> {
     groupsByProduct.set(row.product_id, list);
   }
 
+  const categoryRows = categoryResult.rows as unknown as CategoryRow[];
+  const drinkCategories = new Set(categoryRows.filter((row) => row.drink).map((row) => row.id));
+
   const products: Product[] = (productResult.rows as unknown as ProductRow[]).map((row) => ({
     id: row.id,
     categoryId: row.category_id,
@@ -80,10 +84,11 @@ export async function getMenu(): Promise<Menu> {
     reviewCount: row.review_count,
     available: row.available,
     image: row.image,
+    drink: drinkCategories.has(row.category_id),
     options: groupsByProduct.get(row.id) ?? []
   }));
 
-  const categories: Category[] = (categoryResult.rows as unknown as CategoryRow[]).map((row) => ({
+  const categories: Category[] = categoryRows.map((row) => ({
     id: row.id,
     name: row.name
   }));

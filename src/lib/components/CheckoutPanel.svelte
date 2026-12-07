@@ -3,7 +3,7 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { cart } from '../state/cart.svelte';
-  import { submitOrder } from '../services/api';
+  import { lookupLoyalty, submitOrder, type LoyaltyLookup } from '../services/api';
   import { orderContext } from '../state/context.svelte';
   import type { OrderSnapshot } from '../types';
 
@@ -26,7 +26,35 @@
   let submitting = $state(false);
   let error = $state('');
   let phone = $state('');
+  let reward = $state<LoyaltyLookup | null>(null);
+  let useReward = $state(false);
   const PHONE_KEY = 'reco-phone';
+
+  const hasDrink = $derived(cart.lines.some((line) => line.drink));
+  const discount = $derived(
+    useReward && reward && reward.rewardsReady > 0 && hasDrink
+      ? Math.min(
+          Math.max(...cart.lines.filter((line) => line.drink).map((line) => line.unitPrice), 0),
+          cart.estimatedTotal
+        )
+      : 0
+  );
+  const payable = $derived(Math.max(0, cart.estimatedTotal - discount));
+
+  async function refreshCard() {
+    const value = phone.trim();
+    if (!value) {
+      reward = null;
+      useReward = false;
+      return;
+    }
+    try {
+      reward = await lookupLoyalty(value);
+    } catch {
+      reward = null;
+    }
+    if ((reward?.rewardsReady ?? 0) === 0 || !hasDrink) useReward = false;
+  }
 
   onMount(() => {
     try {
@@ -34,6 +62,7 @@
     } catch {
       phone = '';
     }
+    if (phone) void refreshCard();
   });
 
   async function send() {
@@ -44,7 +73,8 @@
       const order = await submitOrder({
         tableId: tableToken,
         lines: cart.toRequest(),
-        customerPhone: phone.trim() || undefined
+        customerPhone: phone.trim() || undefined,
+        useReward: useReward || undefined
       });
       try {
         if (phone.trim()) localStorage.setItem(PHONE_KEY, phone.trim());
@@ -80,15 +110,29 @@
         inputmode="tel"
         autocomplete="tel"
         bind:value={phone}
+        onblur={refreshCard}
         placeholder="01xxxxxxxxx"
         maxlength="18"
       />
       <small>Earn a stamp with every order · 8 stamps = a free drink</small>
     </label>
 
+    {#if reward && reward.rewardsReady > 0}
+      <label class="reward-field">
+        <input type="checkbox" bind:checked={useReward} disabled={!hasDrink} />
+        <span>
+          Use your free drink <em>({reward.cost} stamps)</em>
+          {#if !hasDrink}<small>Add a drink to use it.</small>{/if}
+        </span>
+      </label>
+    {/if}
+
     <dl class="summary">
       <div><dt>Items</dt><dd>{cart.count}</dd></div>
-      <div><dt>Estimated total</dt><dd>{cart.estimatedTotal} EGP</dd></div>
+      {#if discount > 0}
+        <div class="discount"><dt>Stamp reward</dt><dd>−{discount} EGP</dd></div>
+      {/if}
+      <div><dt>Estimated total</dt><dd>{payable} EGP</dd></div>
     </dl>
 
     <div class="cash-note">
@@ -104,7 +148,7 @@
     {/if}
 
     <button type="button" class="send" onclick={send} disabled={submitting || !tableToken || cart.count === 0} aria-busy={submitting}>
-      {submitting ? 'Sending order…' : `Send order · ${cart.estimatedTotal} EGP`}
+      {submitting ? 'Sending order…' : `Send order · ${payable} EGP`}
       {#if !submitting}<Icon name="arrow-right" size={18} />{/if}
     </button>
 
@@ -140,6 +184,12 @@
     font-weight: 400;
   }
   .phone-field small { font-size: var(--text-xs); font-weight: 400; opacity: 0.75; }
+
+  .reward-field { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--cta); border-radius: var(--radius-s); font-size: var(--text-sm); }
+  .reward-field input { width: 20px; height: 20px; flex: none; accent-color: var(--cta); }
+  .reward-field em { font-style: normal; opacity: 0.75; }
+  .reward-field small { display: block; font-size: var(--text-xs); opacity: 0.75; }
+  .summary .discount dd { color: var(--cta); }
 
   .summary { display: grid; gap: var(--space-2); margin: 0; }
   .summary div { display: flex; justify-content: space-between; gap: var(--space-4); padding-block: var(--space-2); border-bottom: 1px solid var(--border); }

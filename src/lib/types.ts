@@ -42,6 +42,8 @@ export interface Product {
   available: boolean;
   /** No product photography was supplied; null renders a typographic placeholder. */
   image: string | null;
+  /** True for drinks, which is what a stamp reward can cover. */
+  drink?: boolean;
   options: OptionGroup[];
 }
 
@@ -68,6 +70,7 @@ export interface CartLine {
   quantity: number;
   options: SelectedOption[];
   note?: string;
+  drink?: boolean;
 }
 
 /**
@@ -102,6 +105,8 @@ export interface OrderRequest {
   lines: OrderRequestLine[];
   /** Optional stamp-card phone number. */
   customerPhone?: string;
+  /** Spend 8 stamps on one drink in this order. */
+  useReward?: boolean;
 }
 
 export interface OrderSnapshot {
@@ -111,6 +116,8 @@ export interface OrderSnapshot {
   placedAt: string;
   lines: CartLine[];
   total: number;
+  /** Amount taken off by a stamp reward. */
+  discount?: number;
   note?: string;
   /** Present when the order belongs to a stamp card. */
   loyalty?: {

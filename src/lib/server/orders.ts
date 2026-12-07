@@ -10,7 +10,7 @@ import type {
 import { db, ready } from './db';
 import { getTableByToken, isOrdersOpen } from './catalog';
 import { cairoMonthRange } from './time';
-import { getLoyalty, normalizePhone } from './loyalty';
+import { getLoyalty, normalizePhone, REWARD_STAMPS } from './loyalty';
 import { formatOrderMessage, telegramConfigured } from './telegram';
 
 export class OrderError extends Error {
@@ -56,6 +56,7 @@ interface ProductRow {
   name: string;
   price: number;
   available: boolean;
+  drink: boolean;
 }
 
 interface GroupRow {
@@ -80,6 +81,7 @@ interface OrderRow {
   total: number;
   note: string | null;
   customer_phone: string | null;
+  discount: number;
   created_at: string;
 }
 
@@ -117,6 +119,7 @@ export async function createOrder(input: {
   tableId?: unknown;
   lines?: unknown;
   customerPhone?: unknown;
+  useReward?: unknown;
 }): Promise<OrderSnapshot> {
   await ready();
 
@@ -173,7 +176,9 @@ export async function createOrder(input: {
   const database = db();
   const productIds = [...new Set(requested.map((line) => line.productId))];
   const productResult = await database.execute({
-    sql: `SELECT id, name, price, available FROM products WHERE id IN (${placeholders(productIds.length)})`,
+    sql: `SELECT p.id, p.name, p.price, p.available, c.drink
+      FROM products p JOIN categories c ON c.id = p.category_id
+      WHERE p.id IN (${placeholders(productIds.length)})`,
     args: productIds
   });
   const products = new Map(
@@ -251,7 +256,22 @@ export async function createOrder(input: {
     };
   });
 
-  const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+  const linesTotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+  const useReward = input.useReward === true;
+  let discount = 0;
+  if (useReward) {
+    if (!customerPhone) {
+      throw new OrderError(400, 'Add your phone number to use your free drink.');
+    }
+    const drinkPrices = lines
+      .filter((line) => products.get(line.productId)?.drink)
+      .map((line) => line.unitPrice);
+    if (drinkPrices.length === 0) {
+      throw new OrderError(400, 'Add a drink to use your free drink reward.');
+    }
+    discount = Math.min(Math.max(...drinkPrices), linesTotal);
+  }
+  const total = Math.max(0, linesTotal - discount);
   const orderId = `RC-${orderCode()}`;
   const now = new Date().toISOString();
   const snapshot: OrderSnapshot = {
@@ -260,15 +280,36 @@ export async function createOrder(input: {
     status: 'pending',
     placedAt: now,
     lines,
-    total
+    total,
+    discount: discount || undefined
   };
+
+  // Spend the reward first, atomically, so two orders cannot use it twice.
+  let redemptionId: number | null = null;
+  if (useReward) {
+    const redeemed = await database.execute({
+      sql: `INSERT INTO loyalty_redemptions (phone, stamps, order_id, created_at)
+        SELECT ?, ?, NULL, ?
+        WHERE (
+          (SELECT COUNT(*) FROM orders
+            WHERE customer_phone = ? AND status NOT IN ('rejected', 'cancelled'))
+          + (SELECT COALESCE(SUM(stamps), 0) FROM loyalty_adjustments WHERE phone = ?)
+          - (SELECT COALESCE(SUM(stamps), 0) FROM loyalty_redemptions WHERE phone = ?)
+        ) >= ? RETURNING id`,
+      args: [customerPhone, REWARD_STAMPS, now, customerPhone, customerPhone, customerPhone, REWARD_STAMPS]
+    });
+    if (!redeemed.rows[0]) {
+      throw new OrderError(409, 'That free drink was already used. Reload the page and try again.');
+    }
+    redemptionId = Number(redeemed.rows[0].id);
+  }
 
   const transaction = await database.transaction('write');
   try {
     await transaction.execute({
-      sql: `INSERT INTO orders (id, table_id, status, total, note, customer_phone, created_at, updated_at)
-        VALUES (?, ?, 'pending', ?, NULL, ?, ?, ?)`,
-      args: [orderId, table.id, total, customerPhone, now, now]
+      sql: `INSERT INTO orders (id, table_id, status, total, note, customer_phone, discount, created_at, updated_at)
+        VALUES (?, ?, 'pending', ?, NULL, ?, ?, ?, ?)`,
+      args: [orderId, table.id, total, customerPhone, discount, now, now]
     });
     for (const line of lines) {
       await transaction.execute({
@@ -305,7 +346,21 @@ export async function createOrder(input: {
     await transaction.commit();
   } catch (cause) {
     await transaction.rollback();
+    if (redemptionId !== null) {
+      await database
+        .execute({ sql: 'DELETE FROM loyalty_redemptions WHERE id = ?', args: [redemptionId] })
+        .catch(() => {
+          // Staff can correct a lost reward with a manual stamp adjustment.
+        });
+    }
     throw cause;
+  }
+
+  if (redemptionId !== null) {
+    await database.execute({
+      sql: 'UPDATE loyalty_redemptions SET order_id = ? WHERE id = ?',
+      args: [orderId, redemptionId]
+    });
   }
 
   if (customerPhone) {
@@ -344,6 +399,7 @@ function toSnapshot(
     status: order.status,
     placedAt: order.created_at,
     total: order.total,
+    discount: order.discount || undefined,
     note: order.note ?? undefined,
     lines: lines.map((line) => ({
       id: line.id,
@@ -390,7 +446,7 @@ export async function getOrder(id: string): Promise<OrderSnapshot | null> {
   if (!ORDER_ID_PATTERN.test(id)) return null;
   await ready();
   const result = await db().execute({
-    sql: 'SELECT id, table_id, status, total, note, customer_phone, created_at FROM orders WHERE id = ?',
+    sql: 'SELECT id, table_id, status, total, note, customer_phone, discount, created_at FROM orders WHERE id = ?',
     args: [id]
   });
   const order = result.rows[0] as unknown as OrderRow | undefined;
@@ -411,7 +467,7 @@ export async function getOrder(id: string): Promise<OrderSnapshot | null> {
 export async function listOrders(limit = 100): Promise<OrderSnapshot[]> {
   await ready();
   const result = await db().execute({
-    sql: `SELECT id, table_id, status, total, note, customer_phone, created_at FROM orders
+    sql: `SELECT id, table_id, status, total, note, customer_phone, discount, created_at FROM orders
       ORDER BY created_at DESC LIMIT ?`,
     args: [Math.min(Math.max(limit, 1), 200)]
   });
@@ -452,7 +508,7 @@ export async function listOrdersForMonth(month: string): Promise<OrderSnapshot[]
   await ready();
   const { start, end } = cairoMonthRange(month);
   const result = await db().execute({
-    sql: `SELECT id, table_id, status, total, note, customer_phone, created_at FROM orders
+    sql: `SELECT id, table_id, status, total, note, customer_phone, discount, created_at FROM orders
       WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 500`,
     args: [start, end]
   });
@@ -472,6 +528,7 @@ export async function cancelPendingOrder(id: string): Promise<OrderSnapshot> {
     if (!existing) throw new OrderError(404, 'We could not find that order.');
     throw new OrderError(409, 'This order is no longer waiting for the café, so it cannot be cancelled here.');
   }
+  await refundReward(id);
   const order = await getOrder(id);
   if (!order) throw new OrderError(404, 'We could not find that order.');
   return order;
@@ -494,6 +551,15 @@ export async function updateOrderStatus(id: string, status: OrderStatus): Promis
   await database.execute({
     sql: 'UPDATE orders SET status = ?, updated_at = ? WHERE id = ?',
     args: [status, new Date().toISOString(), id]
+  });
+  if (status === 'cancelled' || status === 'rejected') await refundReward(id);
+}
+
+/** A cancelled order gives back the free drink it spent. */
+async function refundReward(orderId: string): Promise<void> {
+  await db().execute({
+    sql: 'DELETE FROM loyalty_redemptions WHERE order_id = ?',
+    args: [orderId]
   });
 }
 

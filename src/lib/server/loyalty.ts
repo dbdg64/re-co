@@ -56,8 +56,14 @@ export function maskPhone(phone: string): string {
   return `${phone.slice(0, 4)}•••${phone.slice(-3)}`;
 }
 
-function cardFrom(phone: string, earned: number, redeemed: number, lastOrder?: string): LoyaltyCard {
-  const available = Math.max(0, earned - redeemed);
+function cardFrom(
+  phone: string,
+  earned: number,
+  redeemed: number,
+  adjusted = 0,
+  lastOrder?: string
+): LoyaltyCard {
+  const available = Math.max(0, earned + adjusted - redeemed);
   return {
     phone,
     orders: earned,
@@ -72,7 +78,7 @@ function cardFrom(phone: string, earned: number, redeemed: number, lastOrder?: s
 
 export async function getLoyalty(phone: string): Promise<LoyaltyCard> {
   await ready();
-  const [orders, redemptions] = await Promise.all([
+  const [orders, redemptions, adjustments] = await Promise.all([
     db().execute({
       sql: `SELECT COUNT(*) AS count FROM orders WHERE customer_phone = ? AND ${QUALIFYING}`,
       args: [phone]
@@ -80,13 +86,34 @@ export async function getLoyalty(phone: string): Promise<LoyaltyCard> {
     db().execute({
       sql: 'SELECT COALESCE(SUM(stamps), 0) AS stamps FROM loyalty_redemptions WHERE phone = ?',
       args: [phone]
+    }),
+    db().execute({
+      sql: 'SELECT COALESCE(SUM(stamps), 0) AS stamps FROM loyalty_adjustments WHERE phone = ?',
+      args: [phone]
     })
   ]);
   return cardFrom(
     phone,
     Number(orders.rows[0]?.count ?? 0),
-    Number(redemptions.rows[0]?.stamps ?? 0)
+    Number(redemptions.rows[0]?.stamps ?? 0),
+    Number(adjustments.rows[0]?.stamps ?? 0)
   );
+}
+
+/** Staff correction: positive adds stamps, negative removes them. */
+export async function adjustStamps(phone: string, delta: number, note = ''): Promise<LoyaltyCard> {
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100) {
+    throw new LoyaltyError('Enter a whole number of stamps between -100 and 100.');
+  }
+  const card = await getLoyalty(phone);
+  if (card.available + delta < 0) {
+    throw new LoyaltyError('That would make the stamp balance negative.');
+  }
+  await db().execute({
+    sql: 'INSERT INTO loyalty_adjustments (phone, stamps, note, created_at) VALUES (?, ?, ?, ?)',
+    args: [phone, delta, note.trim().slice(0, 200) || null, new Date().toISOString()]
+  });
+  return getLoyalty(phone);
 }
 
 /** Spends one reward's worth of stamps. Staff confirms the drink at the counter. */
@@ -110,7 +137,10 @@ export async function listLoyaltyCustomers(limit = 25): Promise<LoyaltyCard[]> {
         MAX(o.created_at) AS last_order,
         COALESCE((
           SELECT SUM(r.stamps) FROM loyalty_redemptions r WHERE r.phone = o.customer_phone
-        ), 0) AS redeemed
+        ), 0) AS redeemed,
+        COALESCE((
+          SELECT SUM(a.stamps) FROM loyalty_adjustments a WHERE a.phone = o.customer_phone
+        ), 0) AS adjusted
       FROM orders o
       WHERE o.customer_phone IS NOT NULL AND o.${QUALIFYING}
       GROUP BY o.customer_phone
@@ -123,6 +153,7 @@ export async function listLoyaltyCustomers(limit = 25): Promise<LoyaltyCard[]> {
       String(row.phone),
       Number(row.orders ?? 0),
       Number(row.redeemed ?? 0),
+      Number(row.adjusted ?? 0),
       String(row.last_order ?? '')
     )
   );

@@ -13,7 +13,7 @@ import {
 import { db, ready } from '#lib/server/db';
 import { endSession, startSession } from '#lib/server/auth';
 import { hashPassword, verifyPassword } from '#lib/server/password';
-import { listLoyaltyCustomers, loyaltySummary, LoyaltyError, normalizePhone, redeemReward, REWARD_STAMPS } from '#lib/server/loyalty';
+import { adjustStamps as adjustCustomerStamps, listLoyaltyCustomers, loyaltySummary, LoyaltyError, normalizePhone, redeemReward, REWARD_STAMPS } from '#lib/server/loyalty';
 import { deleteProductImage, ImageError, saveProductImage } from '#lib/server/images';
 import { buildMonthAnalytics } from '#lib/server/analytics';
 import { shiftMonth } from '#lib/server/time';
@@ -229,6 +229,22 @@ export const actions = {
     await database.execute({ sql: 'DELETE FROM products WHERE id = ?', args: [id] });
     await deleteProductImage(product.rows[0]?.image as string | null);
     return { message: 'Product removed.' };
+  },
+
+  adjustStamps: async ({ request, locals }) => {
+    requireAdmin(locals);
+    const data = await request.formData();
+    const phone = normalizePhone(data.get('phone'));
+    const stamps = Number(data.get('stamps'));
+    const note = String(data.get('note') ?? '');
+    if (!phone) return fail(400, { error: 'Enter a valid phone number.' });
+    try {
+      const card = await adjustCustomerStamps(phone, stamps, note);
+      return { message: `${phone} now has ${card.available} stamps.` };
+    } catch (cause) {
+      if (cause instanceof LoyaltyError) return fail(400, { error: cause.message });
+      throw cause;
+    }
   },
 
   redeemStamp: async ({ request, locals }) => {

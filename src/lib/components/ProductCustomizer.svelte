@@ -76,7 +76,8 @@
       unitPrice,
       quantity,
       options: chosen,
-      note: note.trim() || undefined
+      note: note.trim() || undefined,
+      drink: product.drink
     });
     onClose();
   }

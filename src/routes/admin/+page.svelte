@@ -839,6 +839,16 @@
       </div>
     </div>
 
+    <details class="category">
+      <summary><span>Add or remove stamps</span><span class="count">±</span></summary>
+      <form method="POST" action="?/adjustStamps" class="adjust-form" use:enhance>
+        <label><span>Phone</span><input name="phone" type="tel" required placeholder="01xxxxxxxxx" /></label>
+        <label><span>Stamps (+/−)</span><input name="stamps" type="number" step="1" min="-100" max="100" required /></label>
+        <label><span>Reason</span><input name="note" maxlength="200" placeholder="Forgot phone, existing regular…" /></label>
+        <button class="save">Apply</button>
+      </form>
+    </details>
+
     {#if data.loyaltyCustomers.length}
       <ul class="loyalty-list">
         {#each data.loyaltyCustomers as card (card.phone)}
@@ -1070,6 +1080,11 @@
   .m-time { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0.65; }
   .month-orders strong { font-variant-numeric: tabular-nums; }
 
+  .adjust-form { display: grid; grid-template-columns: 1fr 120px 1.4fr auto; gap: var(--space-3); align-items: end; padding: var(--space-4); border-top: 1px solid var(--border); }
+  .adjust-form label { display: grid; gap: var(--space-1); font-size: var(--text-xs); font-weight: 700; }
+  .adjust-form input { min-height: 42px; padding: 0 var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xs); font-size: var(--text-sm); font-weight: 400; }
+  .adjust-form .save { min-height: 42px; }
+
   .loyalty-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin-bottom: var(--space-3); }
   .loyalty-summary div { display: grid; gap: 2px; padding: var(--space-3) var(--space-4); background: color-mix(in srgb, var(--surface) 62%, transparent); border: 1px solid var(--border); border-radius: var(--radius-reg); }
   .loyalty-summary span { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; }
@@ -1153,6 +1168,7 @@
     .password-form { grid-template-columns: 1fr; }
     .t-name { width: auto; }
     .loyalty-summary { grid-template-columns: 1fr; }
+    .adjust-form { grid-template-columns: 1fr; }
   }
 
   @media (max-width: 560px) {

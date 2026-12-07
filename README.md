@@ -78,8 +78,10 @@ endpoints, never by importing it.
 - Reviews require a real order containing the item, a ready/completed order,
   and are deduplicated by order + item.
 - Stamp cards are optional and keyed by phone number (stored on the order).
-  One stamp per non-cancelled order, 8 stamps = a free drink, redeemed by
-  staff in the dashboard. The dashboard shows regulars and their revenue.
+  One stamp per non-cancelled order, 8 stamps = a free drink. Customers can
+  spend it at checkout (one drink in the order is free) or staff can redeem
+  it in the dashboard, and staff can adjust stamps manually. Cancelling an
+  order refunds the reward. The dashboard shows regulars and their revenue.
 - Admin data and mutations require a signed staff session. Dashboard actions
   re-check the session on the server.
 

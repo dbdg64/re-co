@@ -186,7 +186,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    drink BOOLEAN NOT NULL DEFAULT FALSE
   )`,
   `CREATE TABLE IF NOT EXISTS products (
     id TEXT PRIMARY KEY,
@@ -231,6 +232,7 @@ const SCHEMA = [
     total INTEGER NOT NULL,
     note TEXT,
     customer_phone TEXT,
+    discount INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -238,6 +240,14 @@ const SCHEMA = [
     id BIGSERIAL PRIMARY KEY,
     phone TEXT NOT NULL,
     stamps INTEGER NOT NULL,
+    order_id TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS loyalty_adjustments (
+    id BIGSERIAL PRIMARY KEY,
+    phone TEXT NOT NULL,
+    stamps INTEGER NOT NULL,
+    note TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS order_lines (
@@ -318,6 +328,13 @@ async function migrateAndSeed(): Promise<void> {
 /** Adds columns introduced after the first deployment. */
 async function migrateTables(): Promise<void> {
   await database.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone TEXT');
+  await database.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount INTEGER NOT NULL DEFAULT 0');
+  await database.execute('ALTER TABLE loyalty_redemptions ADD COLUMN IF NOT EXISTS order_id TEXT');
+  await database.execute('ALTER TABLE categories ADD COLUMN IF NOT EXISTS drink BOOLEAN NOT NULL DEFAULT FALSE');
+  await database.execute(
+    `UPDATE categories SET drink = TRUE
+      WHERE id IN ('hot-coffee', 'iced-coffee', 'frappes', 'tea-matcha', 'fresh-juice')`
+  );
   await database.execute('CREATE INDEX IF NOT EXISTS orders_phone_idx ON orders (customer_phone)');
   await database.execute('ALTER TABLE tables ADD COLUMN IF NOT EXISTS token TEXT');
   await database.execute(
@@ -355,10 +372,11 @@ async function seedMenu(): Promise<void> {
   if (Number(count.rows[0]?.count ?? 0) > 0) return;
 
   const statements: SqlStatement[] = [];
+  const drinkCategories = new Set(['hot-coffee', 'iced-coffee', 'frappes', 'tea-matcha', 'fresh-juice']);
   for (const [index, category] of sampleMenu.categories.entries()) {
     statements.push({
-      sql: `INSERT INTO categories (id, name, sort_order) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-      args: [category.id, category.name, index]
+      sql: `INSERT INTO categories (id, name, sort_order, drink) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      args: [category.id, category.name, index, drinkCategories.has(category.id)]
     });
   }
 
